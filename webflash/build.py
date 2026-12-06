@@ -1,17 +1,13 @@
 #!/usr/bin/env python3
 """Rebuild the flasher pages after copying new firmware into firmware/.
-manifest-files.json lists the parts; this writes manifest.json (parts as data: URLs, for index.html)
-and index.html / debug.html (the log-view flasher, firmware embedded in the page), so flashing never needs a second download.
+manifest-files.json lists the parts; this writes index.html / debug.html (the flasher, with the firmware
+embedded in the page), so flashing never needs a second download.
 --pages: the GitHub Pages copy, without Update over WiFi."""
 import base64, json, os, sys
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 m = json.load(open("manifest-files.json"))
 parts = m["builds"][0]["parts"]
 b64 = {p["path"]: base64.b64encode(open(p["path"], "rb").read()).decode() for p in parts}
-emb = json.loads(json.dumps(m))
-for p in emb["builds"][0]["parts"]:
-    p["path"] = "data:application/octet-stream;base64," + b64[p["path"]]
-json.dump(emb, open("manifest.json", "w"))
 # where the flasher writes its settings block: the last 4 KB sector of the FAT partition (unused)
 import struct
 pt = open([p["path"] for p in parts if p["offset"] == 0x8000][0], "rb").read()
@@ -31,4 +27,4 @@ if "--pages" in sys.argv:  # GitHub Pages: drop Update over WiFi (an https page 
     page = re.sub(r"\s*<!--wifi-update-->.*?<!--/wifi-update-->", "", page, flags=re.S)
 open("index.html", "w").write(page)
 open("debug.html", "w").write(page)  # old link still works
-print(f"settings block at 0x{cfg_addr:x}; version {m['version']}: debug.html {len(page)//1024} KB, manifest.json {os.path.getsize('manifest.json')//1024} KB")
+print(f"settings block at 0x{cfg_addr:x}; version {m['version']}: index.html {len(page)//1024} KB")

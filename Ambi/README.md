@@ -31,7 +31,7 @@ Avoid the Adafruit MatrixPortal S3 for this project: the library authors note it
 
 ## Flashing from the browser
 
-`../webflash/` is a Web Serial flasher (ESP Web Tools, bundled locally). Run `../webflash/serve.sh`, open http://localhost:8723 in Chrome or Edge, and press Connect. On Linux your user must be in the `dialout` group. Updates keep your settings unless you tick Erase. (Updating from a LavaPanel version, 1.25 or earlier, keeps the WiFi, panel and weather settings but starts every effect from its defaults.)
+`../webflash/` is a Web Serial flasher (esptool-js, bundled locally), also at https://c4kew4lk.github.io/ambi/ (USB only: updating over WiFi needs the local copy). Run `../webflash/serve.sh`, open http://localhost:8723 in Chrome or Edge, and press Connect. On Linux your user must be in the `dialout` group. Updates keep your settings unless you tick Erase. (Updating from a LavaPanel version, 1.25 or earlier, keeps the WiFi, panel and weather settings but starts every effect from its defaults.)
 
 ## Flashing (Arduino IDE)
 

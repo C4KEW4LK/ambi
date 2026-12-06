@@ -89,22 +89,13 @@ a{color:#ffb347}
   <section class="card">
     <h2>Buttons</h2>
     <div class="tbl"><table>
-      <tr><th>Button</th><th>Press</th><th>Hold 0.8 s</th></tr>
-      <tr><td>A <span class="pin">IO45</span></td><td>Next effect</td><td>Previous effect</td></tr>
-      <tr><td>B <span class="pin">IO46</span></td><td>Next colours</td><td>Power on / off</td></tr>
-      <tr><td>A + B</td><td>Brightness 25 → 50 → 75 → 100 %</td><td>Hold 3 s: WiFi on / off</td></tr>
+      <tr><th>Button</th><th>Press</th><th>Hold</th></tr>
+      <tr><td>WiFi <span class="pin">IO45</span></td><td>Show how to reach the web page for 15 s (press again to hide)</td><td>3 s: WiFi on / off</td></tr>
+      <tr><td>Brightness <span class="pin">IO46</span></td><td>Brightness 25 → 50 → 75 → 100 % (turns the panel on if off)</td><td>0.8 s: panel on / off</td></tr>
+      <tr><td>Third <span class="pin">IO45 + IO46</span></td><td>Your choice (default: next effect)</td><td>0.8 s: your choice (default: previous effect)</td></tr>
     </table></div>
+    <p class="sub" style="margin:10px 0 0">Set the third button's press and hold under <b>Brightness</b> on the web page. Two buttons held at once do nothing. Wiring: <a href="https://github.com/C4KEW4LK/ambi/tree/main/Ambi#buttons-u8-header">Buttons in the README</a>.</p>
   </section>
-
-  <section class="card warn">
-    <h2>Wiring the buttons</h2>
-    <ul>
-      <li>Use the 4-pin header <b>U8</b>: pin 1 <span class="pin">IO45</span>, pin 2 <span class="pin">IO46</span>, pin 3 <span class="pin">3V3</span>, pin 4 <span class="pin">GND</span>.</li>
-      <li>Wire each button between its IO pin and <b>3V3</b>. The board already has 10 kΩ pull-downs, so a button wired to GND won't work.</li>
-      <li>IO45 and IO46 are boot strapping pins. Don't hold a button while powering on: IO45 held high at power-up stops the board from booting.</li>
-    </ul>
-  </section>
-  <p class="sub">Alternative installer: <a href="esp-web-tools.html">ESP Web Tools page</a> (no log view).</p>
 </main>
 <script id="fw" type="application/json">/*FIRMWARE*/</script>
 <script type="module">
