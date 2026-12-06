@@ -58,7 +58,7 @@ static const int MAX_PANEL_W = 256;  // whole chain
 // panel a fifth of its light. A 128x64 panel at full white can draw over 6 A: set the supply's rating.
 #define MAX_BRIGHTNESS 255
 #define TARGET_FPS 50
-#define FW_VERSION "1.35.1"
+#define FW_VERSION "1.37.0"
 
 // Buttons on the U8 header (pin 1 = IO45, pin 2 = IO46, pin 3 = 3V3, pin 4 = GND).
 // The board has 10k pull-downs on both, so wire each button between its IO pin and 3V3.
@@ -253,7 +253,7 @@ struct HwSettings {
   uint8_t clkphase = 1;  // inverted: fixes the flickering last column on this panel
   uint8_t depth = 0;     // 0 auto (most bits that fit double-buffered), 1 8-bit, 2 12-bit single buffer
   uint8_t clk = 0;       // panel clock: 0 = 20 MHz, 1 = 10 MHz
-  uint8_t refresh = 0;   // minimum refresh: 0 = 60 Hz, 1 = 120 Hz, 2 = 240 Hz (camera friendly)
+  uint8_t refresh = 0;   // minimum refresh: 0 = 60 Hz, 1 = 120 Hz, 2 = 240 Hz (camera friendly), 3 = maximum (8-bit colour), 4 = maximum at the chosen colour depth
   uint8_t panel = DEFAULT_PANEL_SIZE;  // index into PANEL_SIZES
   uint8_t chain = 1;     // panels side by side
 } hw;
@@ -990,7 +990,7 @@ String stateJson() {
   s += ",\"fw\":\"" FW_VERSION "\"";
   s += ",\"hw\":{\"driver\":" + String(hw.driver) + ",\"clkphase\":" + String(hw.clkphase) + ",\"depth\":" + String(hw.depth) +
        ",\"clk\":" + String(hw.clk) + ",\"refresh\":" + String(hw.refresh) + ",\"panel\":" + String(hw.panel) + ",\"chain\":" + String(hw.chain) + ",\"pw\":" + String(PW) + ",\"ph\":" + String(PH) + ",\"bits\":" + String(display ? panelBits : 0) + ",\"dbl\":" + String(doubleBuffered ? 1 : 0) +
-       ",\"hz\":" + String(display ? display->calculated_refresh_rate : 0) + ",\"ram0\":" + String(ramBeforePanel) + "}";
+       ",\"hz\":" + String(panelHz()) + ",\"ram0\":" + String(ramBeforePanel) + "}";
   s += ",\"colour\":{\"order\":" + String(colOrder) + ",\"r\":" + String(colGain[0]) + ",\"g\":" + String(colGain[1]) +
        ",\"b\":" + String(colGain[2]) + "}";
   s += ",\"mic\":{\"on\":" + String(micOn) + ",\"ok\":" + String(audio::ok ? 1 : 0) + ",\"clap\":" + String(clapMode) + "}";
@@ -1372,7 +1372,7 @@ void setupWeb() {
     hw.clkphase = argInt("clkphase", 0, 1, hw.clkphase);
     hw.depth = argInt("depth", 0, 2, hw.depth);
     hw.clk = argInt("clk", 0, 1, hw.clk);
-    hw.refresh = argInt("refresh", 0, 2, hw.refresh);
+    hw.refresh = argInt("refresh", 0, 4, hw.refresh);
     hw.panel = argInt("panel", 0, NUM_PANEL_SIZES - 1, hw.panel);
     hw.chain = argInt("chain", 1, maxChain(hw.panel), hw.chain);
     saveBlob("hw", &hw, sizeof(hw));
@@ -1587,6 +1587,17 @@ void drawWifiIcon(fx::RGB* f, int w, int h) {
 // Panel DMA memory: width x (rows / 2) x colour bits x 2 bytes, per buffer
 static size_t panelBytes(int bits) { return (size_t)PW * (PH / 2) * bits * 2; }
 
+// Refresh rate for the page. The library works it out for the clock it was asked for, but the S3 makes
+// "20 MHz" as 160 MHz / 7 (about 22.9 MHz), so the panel really refreshes 8/7 as fast; 10 MHz is exact.
+int panelHz() {
+  if (!display) return 0;
+  int hz = display->calculated_refresh_rate;
+#if CONFIG_IDF_TARGET_ESP32S3
+  if (!hw.clk) hz = hz * 8 / 7;
+#endif
+  return hz;
+}
+
 bool tryPanel(int bits, bool dbl) {
   HUB75_I2S_CFG::i2s_pins pins = {R1, G1, B1, R2, G2, B2, PA, PB, PC, PD, PE, LAT, OE, CLK};
   HUB75_I2S_CFG mx(panelX, panelY, panelChain, pins);
@@ -1596,8 +1607,9 @@ bool tryPanel(int bits, bool dbl) {
   mx.i2sspeed = hw.clk ? HUB75_I2S_CFG::HZ_10M : HUB75_I2S_CFG::HZ_20M;
   // faster refresh = less flicker on cameras; the library gets there by shortening the faintest
   // colour levels, so the very darkest shades are a little coarser
-  static const uint16_t MIN_HZ[3] = {60, 120, 240};
-  mx.min_refresh_rate = MIN_HZ[hw.refresh % 3];
+  // the two Maximums ask for more than the panel can reach, so every colour level is sent once a pass
+  static const uint16_t MIN_HZ[5] = {60, 120, 240, 5000, 5000};
+  mx.min_refresh_rate = MIN_HZ[hw.refresh % 5];
   mx.setPixelColorDepthBits(bits);        // 12 bits keeps dark gradients smooth after gamma correction
   Serial.printf("Starting panel: %dx%d x%d, %d-bit, %s buffer, %d MHz, driver %d, clkphase %d\n", panelX, panelY,
                 panelChain, bits, dbl ? "double" : "single", hw.clk ? 10 : 20, hw.driver, hw.clkphase);
@@ -1606,7 +1618,7 @@ bool tryPanel(int bits, bool dbl) {
     doubleBuffered = dbl;
     panelBits = bits;
     Serial.printf("Panel started: %d Hz refresh, lsb/msb transition bit %d, %u KB internal RAM left\n",
-                  display->calculated_refresh_rate, display->get_lsbMsbTransitionBit(), ESP.getFreeHeap() / 1024);
+                  panelHz(), display->get_lsbMsbTransitionBit(), ESP.getFreeHeap() / 1024);
     return true;
   }
   Serial.println("Panel start failed with these settings");
@@ -1630,7 +1642,11 @@ void startPanel() {
     return ok;
   };
   bool ok = false;
-  if (hw.depth == 0)  // Auto: double buffered, as many colour bits as fit
+  if (hw.refresh == 3) {  // Maximum refresh: 8-bit colour (fewer bits to send each pass), two buffers if they fit
+    if (fits(8, true)) ok = tryPanel(8, true);
+    if (!ok && fits(8, false)) ok = tryPanel(8, false);
+  }
+  if (!ok && hw.depth == 0)  // Auto: double buffered, as many colour bits as fit
     for (int bits = 12; bits >= 8 && !ok; bits--) if (fits(bits, true)) ok = tryPanel(bits, true);
   if (!ok && hw.depth == 1 && fits(8, true)) ok = tryPanel(8, true);
   // one buffer (12-bit asked for, or a big chain where two don't fit): as many bits as fit

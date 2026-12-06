@@ -380,7 +380,7 @@ main:not([data-tab=adj]) .vname::after{content:"  \203A";color:var(--faint)}
   <label>Panel clock</label>
   <select id="clk" class="hwsel"><option value="0">20 MHz (faster refresh)</option><option value="1">10 MHz (try if you see glitches or sparkles)</option></select>
   <label>Refresh rate</label>
-  <select id="refresh" class="hwsel"><option value="0">Normal (60 Hz or more, smoothest darks)</option><option value="1">High (120 Hz or more)</option><option value="2">Camera (240 Hz or more, least flicker on video)</option></select>
+  <select id="refresh" class="hwsel"><option value="0">Normal (60 Hz or more, smoothest darks)</option><option value="1">High (120 Hz or more)</option><option value="2">Camera (240 Hz or more, less flicker on video)</option><option value="4">Maximum, full colour depth (about 500 Hz)</option><option value="3">Maximum, 8-bit colour (about 700 Hz)</option></select>
   <div class="pend" id="hwPend" hidden>Not applied yet: press Apply and restart.</div>
   <button class="btn" id="hwSave">Apply and restart</button>
   <div class="note">These change how the panel is driven, so the board restarts (about 5 s) to use them. Nothing else here needs a restart.</div>
@@ -567,7 +567,7 @@ function render(){
   const n=+$('chain').value;$('chainV').textContent=n;
   $('sizeNote').textContent=`The picture is ${ps[0]*n} × ${ps[1]} pixels`+(mx>1?` (up to ${mx} of these panels, 256 pixels across)`:'')+'. Chained panels connect output to input, left to right as you look at them.'+(ps[0]*n*ps[1]>8192?' A picture this big leaves less memory for colour: 256 × 64 runs at about 5-bit colour (one 128 × 64 panel gets 12-bit).':'');}
  {const r=S.hw.ram0,px=S.hw.pw?S.hw.pw*S.hw.ph:8192,fit=[12,11,10,9].find(b=>r*1024>2*px*b+2*px+40960);
-  $('depthNote').textContent=r?`${r} KB of RAM is free for the panel. Two buffers fit `+(fit?`up to ${fit}-bit`:'only at 8-bit')+
+  $('depthNote').textContent=+$('refresh').value==3?'Maximum refresh rate always uses 8-bit colour, with two buffers when they fit.':r?`${r} KB of RAM is free for the panel. Two buffers fit `+(fit?`up to ${fit}-bit`:'only at 8-bit')+
    `; 12-bit needs about ${Math.round((2*px*12+2*px+40960)/1024)} KB that way. One buffer needs half as much, so 12-bit fits, but the panel can briefly show a frame that is half drawn (hard to see on slow effects). Dithering keeps gradients smooth at any depth.`:'';}
  $('hwPend').hidden=!hwDirty;$('hwSave').classList.toggle('warn',hwDirty);
  const P=S.perf;
