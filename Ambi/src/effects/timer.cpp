@@ -101,4 +101,4 @@ FX_REGISTER(timerFx, fx::effect<fx::Timer>("timerFx", "Timer")
     .group("clocks", 40)
     .amount(67)
     .fixedSpeed()
-    .card(R"card(clock:1,noSpeed:1,restart:1,tog2:'Pomodoro (25 min work, 5 min break)',cl:['Background','Track','Digits'],amt:'Length',amtOpts:['1 min','3 min','5 min','10 min','15 min','20 min','25 min','30 min','45 min','1 hour'],pals:[['Tomato','#ff5a28','#3cc878'],['Blue','#3ca0ff','#a078ff'],['Amber','#ffb428','#ffe6a0'],['White','#f0f0f0','#9696a0'],['Violet','#b450ff','#ff78c8'],['Green','#3ce664','#c8ff78'],['Red','#ff3228','#ffa064'],['Teal','#1edcc8','#78b4ff']])card"));
+    .card(R"card(clock:1,noSpeed:1,tog2:'Pomodoro (25 min work, 5 min break)',cl:['Background','Track','Digits'],amt:'Length',amtOpts:['1 min','3 min','5 min','10 min','15 min','20 min','25 min','30 min','45 min','1 hour'],pals:[['Tomato','#ff5a28','#3cc878'],['Blue','#3ca0ff','#a078ff'],['Amber','#ffb428','#ffe6a0'],['White','#f0f0f0','#9696a0'],['Violet','#b450ff','#ff78c8'],['Green','#3ce664','#c8ff78'],['Red','#ff3228','#ffa064'],['Teal','#1edcc8','#78b4ff']])card"));

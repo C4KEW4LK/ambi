@@ -76,7 +76,6 @@ The fields of a JavaScript object, written as a raw string: `R"card( ... )card"`
 | `tog2:'Label'`, `tog3:'Label'`, `tog4:'Label'` | Switches for `flag`, `flag2` and `flag3`. |
 | `noSpeed:1` | No speed slider. |
 | `sound:1` | A sound effect (asks for the microphone). `clock:1`: a clock. |
-| `restart:1` | A "Start again" button (calls `reset`). |
 
 Choices from a fixed set always get a dropdown (`amtOpts`), never a slider.
 

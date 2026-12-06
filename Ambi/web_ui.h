@@ -214,13 +214,13 @@ main{max-width:1660px;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minma
   <div class="row" id="tog2Wrap" style="margin-top:14px"><label style="margin:0" id="tog2L"></label><button class="sw" id="tog2" aria-label="Toggle"></button></div>
   <div class="row" id="tog3Wrap" style="margin-top:14px"><label style="margin:0" id="tog3L"></label><button class="sw" id="tog3" aria-label="Toggle"></button></div>
   <div class="row" id="tog4Wrap" style="margin-top:14px"><label style="margin:0" id="tog4L"></label><button class="sw" id="tog4" aria-label="Toggle"></button></div>
-  <button class="btn" id="restartBtn" style="display:none">Start again</button>
   <div class="row" id="togWrap" style="margin-top:14px"><label style="margin:0" id="togL"></label><button class="sw" id="tog" aria-label="Toggle"></button></div>
   <div id="amt2Wrap"><label><span id="amt2L"></span> <b id="amount2V"></b></label>
   <input type="range" id="amount2" min="0" max="100"><select id="amount2Sel"></select></div>
   <div id="amt3Wrap"><label><span id="amt3L"></span> <b id="amount3V"></b></label>
   <input type="range" id="amount3" min="0" max="100"><select id="amount3Sel"></select></div>
   <div class="row" id="reactWrap" style="margin-top:14px"><label style="margin:0">React to sound</label><button class="sw" id="react" aria-label="React to sound"></button></div>
+  <button class="btn" id="restartBtn" style="margin-top:14px" title="Clear the effect and start it again from the beginning">Reset</button>
 </div>
 
 </div>
@@ -489,7 +489,6 @@ function render(){
  const canReact=!M.sound&&!M.clock&&!M.globe;
  $('reactWrap').style.display=canReact?'':'none';
  $('react').classList.toggle('on',!!S.react[m]);
- $('restartBtn').style.display=M.restart?'':'none';
  $('clockState').textContent=S.clock.synced?'':'(waiting for the time)';
  if(M.tog2){$('tog2L').textContent=M.tog2;$('tog2').classList.toggle('on',!!S.flag[m]);}
  if(M.tog){$('togL').textContent=M.tog;$('tog').classList.toggle('on',S.amount2[m]>=50);}

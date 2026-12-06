@@ -48,7 +48,7 @@ Build-tested with esp32 core 3.3.7, ESP32 HUB75 LED MATRIX PANEL DMA Display 3.1
 - On your WiFi: open `http://ambi.local` (or the IP printed on the serial monitor at 115200 baud).
 - No WiFi / can't connect: join the `Ambi` network (password `lavalamp123`). Most phones and laptops then open the control page by themselves (a sign-in page, as on hotel WiFi); otherwise open `http://192.168.4.1`.
 
-**Colours:** every effect has eight built-in colour choices of its own, then Custom (Dark / Middle / Bright pickers), Rainbow (hues slowly turning) and Cycle (each of the eight in turn, cross-faded). With Custom the effect is recoloured by brightness along black, Dark, Middle, Bright. Each effect remembers its own colours, speed and amount slider (blobs, flame height, tilt, aurora height, rain, ripple size, stars, plasma size, sand flow, sparks, snowfall, shelf gap; pool light also has an intensity slider). Settings survive power cycles.
+**Colours:** every effect has eight built-in colour choices of its own, then Custom (Dark / Middle / Bright pickers), Rainbow (hues slowly turning) and Cycle (each of the eight in turn, cross-faded). With Custom the effect is recoloured by brightness along black, Dark, Middle, Bright. Each effect remembers its own colours, speed and amount slider (blobs, flame height, tilt, aurora height, rain, ripple size, stars, plasma size, sand flow, sparks, snowfall, shelf gap; pool light also has an intensity slider). Settings survive power cycles. Every effect's card has a **Reset** button that clears the effect and starts it again from the beginning (its settings stay).
 
 **Clock overlay:** turn it on in the Clock panel to show the time over any effect: nine positions (corners, edges, centre), small to XL, across, stacked or 2 x 2 (hours over minutes), 12 or 24 hour, your time zone. On your WiFi it takes internet time; in access-point mode it uses your phone's time each time you open the page.
 
@@ -74,7 +74,7 @@ Hardware: the microphones go into an ES7210 ADC on the shared I2C bus (address 0
 
 ## Clocks
 
-Four effects show the time (from the internet, or the clock chip when offline): **word clock** (IT IS TWENTY PAST SEVEN, the unlit letters faint or hidden, a corner dot per extra minute), **day and night sky** (the sun and moon where they really are, twilight colours, stars at night, over hills, a city, the sea or desert; set the weather location for exact sunrise and sunset, otherwise it guesses from the time zone; fast forward shows a day in two minutes), **binary clock** (binary digits, binary bars, or the Berlin clock) and **timer** (1 minute to 1 hour, or pomodoro: 25 minutes' work and 5 minutes' break, with a longer break every fourth; *Start again* restarts it). The clock overlay still works on top of any effect.
+Four effects show the time (from the internet, or the clock chip when offline): **word clock** (IT IS TWENTY PAST SEVEN, the unlit letters faint or hidden, a corner dot per extra minute), **day and night sky** (the sun and moon where they really are, twilight colours, stars at night, over hills, a city, the sea or desert; set the weather location for exact sunrise and sunset, otherwise it guesses from the time zone; fast forward shows a day in two minutes), **binary clock** (binary digits, binary bars, or the Berlin clock) and **timer** (1 minute to 1 hour, or pomodoro: 25 minutes' work and 5 minutes' break, with a longer break every fourth; *Reset* starts it again). The clock overlay still works on top of any effect.
 
 ## WiFi on demand
 
