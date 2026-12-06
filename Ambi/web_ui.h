@@ -380,7 +380,7 @@ main:not([data-tab=adj]) .vname::after{content:"  \203A";color:var(--faint)}
   <label>Panel clock</label>
   <select id="clk" class="hwsel"><option value="0">20 MHz (faster refresh)</option><option value="1">10 MHz (try if you see glitches or sparkles)</option></select>
   <label>Refresh rate</label>
-  <select id="refresh" class="hwsel"><option value="0">Normal (60 Hz or more, smoothest darks)</option><option value="1">High (120 Hz or more)</option><option value="2">Camera (240 Hz or more, less flicker on video)</option><option value="4">Maximum, full colour depth (about 500 Hz)</option><option value="3">Maximum, 8-bit colour (about 700 Hz)</option></select>
+  <select id="refresh" class="hwsel"><option value="0">Normal (60 Hz or more, brightest, smoothest darks)</option><option value="1">High (120 Hz or more, a little dimmer)</option><option value="2">Camera (240 Hz or more, about half as bright, less flicker on video)</option><option value="4">Maximum, full colour depth (about 500 Hz, about a fifth as bright)</option><option value="3">Maximum, 8-bit colour (about 700 Hz, about a quarter as bright)</option></select>
   <div class="pend" id="hwPend" hidden>Not applied yet: press Apply and restart.</div>
   <button class="btn" id="hwSave">Apply and restart</button>
   <div class="note">These change how the panel is driven, so the board restarts (about 5 s) to use them. Nothing else here needs a restart.</div>

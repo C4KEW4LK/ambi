@@ -202,6 +202,29 @@ class Effect {
   // The panel was turned upside down while this effect showed (only called for effects registered with
   // .turnsOver(): the hourglass turns its sand over instead of the picture rotating).
   virtual void turnOver() {}
+  // "Extra brightness": while the frame has a brief, bright flash (a lightning bolt, a firework bursting),
+  // mark where it is - cols[x] = 1 for each column it touches, rows[y] = 1 for each row (both start at 0;
+  // W and H entries) - and return true. The sketch then lights only the panel rows the flash is on, for
+  // more of each refresh, so it comes out several times brighter; the rest goes dark for that moment.
+  // The fewer panel rows it covers, the bigger the gain. Only for short flashes: the sketch limits how
+  // long and how often.
+  virtual bool boostMask(const Params& p, uint8_t* cols, uint8_t* rows) const { (void)p; (void)cols; (void)rows; return false; }
+  // With boostMask: true, draw() draws the picture as usual, and the panel adds light to the flash, which
+  // boostFlash draws on its own, for boostFrames 120ths of a second: either on its own between whole
+  // refreshes, or on top of the picture (boostOnTop). Each colour channel of the flash is either on (128
+  // and up) or off there. False: draw() shows only the flash, on black, for that frame.
+  virtual bool boostKeepsPicture() const { return false; }
+  // With boostKeepsPicture: how long the panel adds the extra light, in 120ths of a second, and how.
+  virtual int boostFrames(const Params& p) const { (void)p; return 1; }
+  virtual bool boostOnTop(const Params& p) const { (void)p; return false; }
+  // With boostKeepsPicture: draws the flash alone into out (W x H, all black to start); false: none.
+  virtual bool boostFlash(const Params& p, RGB* out) const { (void)p; (void)out; return false; }
+  // The 13 choices of an "Extra brightness" dropdown (off; on top of the picture, then on its own, each 1
+  // to 8 frames), from its setting, 0..1: whether it is on, on top, and for how many 120ths of a second.
+  static int flashChoice(float v) { return (int)(v * 12.f + 0.5f); }
+  static bool flashOn(float v) { return flashChoice(v) > 0; }
+  static bool flashOnTop(float v) { return flashChoice(v) >= 1 && flashChoice(v) <= 6; }
+  static int flashFrames(float v) { static const int F[6] = {1, 2, 3, 4, 6, 8}; const int c = flashChoice(v); return c ? F[(c - 1) % 6] : 1; }
   static const int NUM_PALETTES = 8;
 
  protected:

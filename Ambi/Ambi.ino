@@ -27,6 +27,9 @@
 #include <esp_partition.h>
 #include <glcdfont.c>  // Adafruit GFX's classic 5 x 7 ASCII font (upper and lower case), for the network info
 #include <nvs.h>
+#include <esp_private/gdma.h>  // the panel DMA channel's id, for the small flash ring (ringStart)
+#include <soc/gdma_struct.h>
+#include <hal/dma_types.h>
 
 // ============================================================== USER SETTINGS
 // WiFi. Leave WIFI_SSID empty to always run as an access point. WiFi can also be set from the
@@ -58,7 +61,7 @@ static const int MAX_PANEL_W = 256;  // whole chain
 // panel a fifth of its light. A 128x64 panel at full white can draw over 6 A: set the supply's rating.
 #define MAX_BRIGHTNESS 255
 #define TARGET_FPS 50
-#define FW_VERSION "1.37.0"
+#define FW_VERSION "1.41.5"
 
 // Buttons on the U8 header (pin 1 = IO45, pin 2 = IO46, pin 3 = 3V3, pin 4 = GND).
 // The board has 10k pull-downs on both, so wire each button between its IO pin and 3V3.
@@ -214,6 +217,15 @@ int frameIdx = 0;
 TaskHandle_t pushTask = nullptr;
 SemaphoreHandle_t pushGo = nullptr, pushIdle = nullptr;
 volatile int pushSlot = 0, pushRot = 0, pushLW = 0, pushLH = 0;
+// extra brightness (see boostPlan): this frame's row plan, read by the panel task with the frame
+// pushKeep: the picture stays (Effect::boostKeepsPicture), the flash goes through the small DMA ring
+// (pushRingPairs, pushRingMask)
+volatile bool pushBoost = false, pushKeep = false;
+uint8_t pushMap[32], boostMap[32];
+uint8_t boostCols[256], boostRows[256];
+bool boostKeep = false;
+uint8_t boostFrames = 1, pushFlashFrames = 1;  // a kept-picture flash's length, in 120ths of a second
+bool boostOnTop = false, pushFlashOnTop = false;  // ... and its way (see ringBuild)
 volatile int wantBrightness = -1;   // brightness for the sender to apply (-1 = nothing pending)
 volatile uint32_t pushUs = 0;       // how long the last send took
 
@@ -869,25 +881,318 @@ static void startFxWorker() {
     fx::fxRunN = fxRunNBoard;
 }
 
+// ---------------------------------------------------------------- extra brightness: panel side
+// The panel lights one pair of rows at a time (y and y + PH/2), each for 1/(PH/2) of a refresh. Each
+// pair has a slot in the library's frame buffer, and every word of a slot carries the row address the
+// panel lights while it is sent. Copying a bright pair into other slots (with their addresses fixed)
+// lights that pair in those slots too, so for longer each refresh: brighter. Slots left over go dark.
+// The library keeps its frame buffer private: `fb` (the buffer being drawn) is reached the standard
+// way, by naming the member in an explicit template instantiation.
+template <typename Tag, typename Tag::type M> struct PanelRob { friend typename Tag::type panelGet(Tag) { return M; } };
+struct PanelFb { typedef frameStruct* MatrixPanel_I2S_DMA::*type; friend type panelGet(PanelFb); };
+template struct PanelRob<PanelFb, &MatrixPanel_I2S_DMA::fb>;
+const uint16_t ADDR_MASK = 0x1F << BITS_ADDR_OFFSET;
+// buffers whose slots are rearranged, with the plan they hold (single buffer: just the one)
+struct BoostedBuf { frameStruct* fb = nullptr; uint8_t map[32]; };
+BoostedBuf boosted[2];
+
+static void setRowAddr(uint16_t* w, int n, int row) {
+  const uint16_t a = (uint16_t)(row << BITS_ADDR_OFFSET);
+  for (int i = 0; i < n; i++) w[i] = (w[i] & ~ADDR_MASK) | a;
+}
+static void darkSlot(rowBitStruct* r) {  // clear the colour bits, keep the latch and output-enable timing
+  uint16_t* d = r->getDataPtr(0);
+  const size_t words = r->width * r->colour_depth;
+  for (size_t i = 0; i < words; i++) d[i] &= BITMASK_RGB12_CLEAR;
+}
+// content[k]: the row pair slot k shows. While bit plane 0 of a slot is sent the panel still shows the
+// previous slot's last plane, so plane 0 carries the previous slot's address (as the library sets it).
+static void setSlotAddresses(frameStruct* f, const uint8_t* content) {
+  const int R = f->rowBits.size();
+  for (int k = 0; k < R; k++) {
+    rowBitStruct* r = f->rowBits[k].get();
+    uint16_t* d = r->getDataPtr(0);
+    setRowAddr(d, r->width, content[(k + R - 1) % R]);
+    setRowAddr(d + r->width, r->width * (r->colour_depth - 1), content[k]);
+  }
+}
+static void ownAddresses(frameStruct* f) {
+  uint8_t content[32];
+  for (int k = 0; k < 32; k++) content[k] = k;
+  setSlotAddresses(f, content);
+}
+// map[k]: the bright pair slot k shows (itself in the bright pairs' own slots), 255 = dark. The bright
+// pairs are already drawn in their own slots; everything else is already dark.
+// The addresses go first, while the copy slots are still dark, so no copy ever shows at its own row.
+static void applyBoost(frameStruct* f, const uint8_t* map) {
+  const int R = f->rowBits.size();
+  uint8_t content[32];
+  for (int k = 0; k < R; k++) content[k] = map[k] == 255 ? k : map[k];
+  setSlotAddresses(f, content);
+  for (int k = 0; k < R; k++)
+    if (map[k] != 255 && map[k] != k) {
+      rowBitStruct* r = f->rowBits[k].get();
+      const uint16_t* src = f->rowBits[map[k]]->getDataPtr(0);
+      uint16_t* d = r->getDataPtr(0);
+      const size_t words = r->width * r->colour_depth;
+      for (size_t i = 0; i < words; i++) d[i] = (d[i] & ~0x3F) | (src[i] & 0x3F);  // colour bits only
+    }
+}
+
+// ---- extra light for a flash, from a small DMA ring (pushTaskFn)
+// The DMA follows a ring of descriptors through the panel's 32 slots, over and over (one refresh each
+// time round). For a flash that keeps the picture (Effect::boostKeepsPicture, one buffer) the panel task
+// draws the frame as usual, then for Effect::boostFrames 120ths of a second points the end of the panel's
+// ring at a small ring of its own: a dark row to go in by, the flash pairs' rows with the flash alone in
+// white (each row fully lit, as the top bit plane is), and a dark row out to the start of the panel's ring.
+// Two ways (Effect::boostOnTop):
+//  - on its own: the flash rows loop until it is time to come out, so between whole refreshes of the
+//    picture the panel shows only the flash, with all the time (32 / n times its usual light);
+//  - on top: the flash rows are sent RING_EXTRA of a refresh's worth and lead straight out, so every
+//    refresh shows the whole picture and then the flash: the picture dims a little for the moment and the
+//    flash gets several times its usual light.
+// The panel's buffer is never touched. Each row sent carries the address of the row sent before it in its
+// words (the panel shows a row while the next is clocked in): no row is ever shown elsewhere.
+//<ring>
+const int RING_MAXF = 16;              // flash pairs at most
+const int RING_ROWS = 30;              // rows for the flash pairs (shared out among them)
+const float RING_EXTRA = 0.5f;         // on top: the flash's extra time, as a share of a refresh
+const uint32_t RING_FRAME_US = 8333;   // the flash lasts Effect::boostFrames of these (1/120 s)
+struct FlashRing {
+  uint16_t* data = nullptr;            // the way in, the way out (a row each), then the flash block
+  dma_descriptor_t* desc = nullptr;    // the way in, the flash block (once round, or many times), the way out
+  int w = 0, nDesc = 0, cap = 0;
+  bool onTop = false;
+  dma_descriptor_t *in = nullptr, *loopLast = nullptr, *out = nullptr;
+};
+FlashRing ring;
+static void ringDesc(dma_descriptor_t* d, void* data, size_t bytes, dma_descriptor_t* next) {
+  d->dw0.size = bytes; d->dw0.length = bytes; d->dw0.suc_eof = 0;
+  d->dw0.owner = DMA_DESCRIPTOR_BUFFER_OWNER_DMA;
+  d->buffer = data; d->next = next;
+}
+// Builds the small ring for flash pairs pairs[0..n) (in order): each pair's rows lit in the colour bits
+// mask[i * width + x] sets, its way out leading to head (the panel's ring d[0..count)). The flash block is
+// the pairs' rows one after another (RING_ROWS / n each), sent by as few descriptors as fit it. False if
+// there's no memory for it.
+static bool ringBuild(frameStruct* f, const dma_descriptor_t* d, uint32_t count, const uint8_t* pairs, int n, const uint8_t* mask, dma_descriptor_t* head, bool onTop) {
+  const int R = f->rowBits.size();
+  rowBitStruct* r0 = f->rowBits[pairs[0]].get();
+  const int w = r0->width, D = r0->colour_depth;
+  const int per = max(1, RING_ROWS / n), rows = per * n;            // rows a pair, in the block
+  const int chunk = max(1, 4092 / (w * 2));                          // rows a descriptor can send
+  const int k = (rows + chunk - 1) / chunk;                          // descriptors for the block
+  int rounds = 1;
+  if (onTop) {
+    size_t sent = 0;  // words a refresh
+    for (uint32_t i = 0; i < count; i++) sent += d[i].dw0.length / 2;
+    rounds = max(1, (int)ceilf(RING_EXTRA * sent / w / rows));
+  }
+  const int nd = rounds * k + 2;
+  if (!ring.data || ring.w != w || ring.cap < nd) {
+    heap_caps_free(ring.data); heap_caps_free(ring.desc);
+    ring = FlashRing();
+    ring.data = (uint16_t*)heap_caps_malloc((2 + RING_ROWS) * w * 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    ring.desc = (dma_descriptor_t*)heap_caps_malloc(nd * sizeof(dma_descriptor_t), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    if (!ring.data || !ring.desc) { heap_caps_free(ring.data); heap_caps_free(ring.desc); ring = FlashRing(); return false; }
+    ring.w = w; ring.cap = nd;
+  }
+  // a row's timing bits (latch, output enable) as the top plane's: lit for the whole row
+  const uint16_t* top = r0->getDataPtr(D - 1);
+  auto row = [&](uint16_t* o, int addr, const uint8_t* colour) {
+    const uint16_t a = (uint16_t)(addr << BITS_ADDR_OFFSET);
+    for (int x = 0; x < w; x++) o[x] = (top[x] & BITMASK_RGB12_CLEAR & ~ADDR_MASK) | a | (colour ? colour[x] : 0);
+  };
+  uint16_t* in = ring.data;
+  uint16_t* out = in + w;
+  uint16_t* block = out + w;
+  row(in, R - 1, nullptr);          // sent while the panel's last slot shows
+  row(out, pairs[n - 1], nullptr);  // sent while the block's last row shows
+  for (int i = 0; i < n; i++)
+    for (int r = 0; r < per; r++)   // each row is sent while the row before it shows
+      row(block + (i * per + r) * w, r == 0 ? pairs[(i + n - 1) % n] : pairs[i], mask + i * w);
+  ring.onTop = onTop;
+  ring.nDesc = nd;
+  ring.in = &ring.desc[0];
+  ring.out = &ring.desc[nd - 1];
+  ringDesc(ring.in, in, w * 2, &ring.desc[1]);
+  for (int t = 0; t < rounds; t++)
+    for (int j = 0; j < k; j++) {
+      dma_descriptor_t* dd = &ring.desc[1 + t * k + j];
+      const int r0 = j * chunk, nr = min(chunk, rows - r0);
+      const bool last = t == rounds - 1 && j == k - 1;
+      ringDesc(dd, block + r0 * w, nr * w * 2, !last ? dd + 1 : onTop ? ring.out : &ring.desc[1]);
+    }
+  ring.loopLast = &ring.desc[nd - 2];
+  ringDesc(ring.out, out, w * 2, head);
+  return true;
+}
+static bool ringHas(uintptr_t a) { return ring.desc && a >= (uintptr_t)ring.desc && a < (uintptr_t)(ring.desc + ring.nDesc); }
+//</ring>
+// a kept-picture flash, planned with the frame (boostPlan) and handed to the panel task with it: its row
+// pairs, and per pair the colour bits of its row (panel width each, PSRAM)
+uint8_t boostRingPairs[RING_MAXF], pushRingPairs[RING_MAXF];
+int boostRingN = 0, pushRingN = 0;
+uint8_t* boostRingMask = nullptr;
+uint8_t* pushRingMask = nullptr;
+// the panel library's DMA ring and channel (private: reached as `fb` is)
+struct BusRob { typedef Bus_Parallel16 MatrixPanel_I2S_DMA::*type; friend type panelGet(BusRob); };
+template struct PanelRob<BusRob, &MatrixPanel_I2S_DMA::dma_bus>;
+struct ChanRob { typedef gdma_channel_handle_t Bus_Parallel16::*type; friend type panelGet(ChanRob); };
+template struct PanelRob<ChanRob, &Bus_Parallel16::dma_chan>;
+struct DescRob { typedef dma_descriptor_t* Bus_Parallel16::*type; friend type panelGet(DescRob); };
+template struct PanelRob<DescRob, &Bus_Parallel16::_dmadesc_a>;
+struct DescNRob { typedef uint32_t Bus_Parallel16::*type; friend type panelGet(DescNRob); };
+template struct PanelRob<DescNRob, &Bus_Parallel16::_dmadesc_count>;
+volatile uint32_t ringShown = 0, ringMissed = 0, ringUs = 0;  // flashes shown, ones that couldn't be, how long the last took (µs)
+int panelHz();
+// The GDMA's register holding the descriptor it is on (nullptr if the channel can't be found)
+static volatile uint32_t* gdmaNow() {
+  static volatile uint32_t* reg = nullptr;
+  static gdma_channel_handle_t was = nullptr;
+  gdma_channel_handle_t ch = (display->*panelGet(BusRob())).*panelGet(ChanRob());
+  if (ch != was) {
+    was = ch; reg = nullptr;
+    int id = -1;
+    if (ch && gdma_get_channel_id(ch, &id) == ESP_OK && id >= 0 && id < 5) reg = &GDMA.channel[id].out.dscr;
+  }
+  return reg;
+}
+// The small ring in for len µs (see above), while frames go on being drawn. ringStart points the panel's
+// ring at it: on top, it stays so (every refresh goes through it); on its own, it waits (up to three
+// refreshes) for the DMA to go in and closes the panel's ring again behind it. ringDue says how long until
+// it should come out (µs, 0: now); ringStop points it out and waits until the DMA has left it (so it can
+// be rebuilt).
+struct { bool on = false; uint32_t t0 = 0, len = 0; dma_descriptor_t* tail = nullptr; dma_descriptor_t* head = nullptr; volatile uint32_t* now = nullptr; } ringRun;
+static void ringStop() {
+  if (!ringRun.on) return;
+  if (ring.onTop) __atomic_store_n(&ringRun.tail->next, ringRun.head, __ATOMIC_RELEASE);
+  else __atomic_store_n(&ring.loopLast->next, ring.out, __ATOMIC_RELEASE);
+  __sync_synchronize();
+  const uint32_t t1 = micros();
+  while (ringHas(*ringRun.now) && micros() - t1 < 20000) esp_rom_delay_us(5);
+  ringUs = micros() - ringRun.t0;
+  ringShown++;
+  ringRun.on = false;
+}
+static void ringStart(dma_descriptor_t* d, uint32_t count, volatile uint32_t* now, uint32_t len) {
+  ringRun.tail = &d[count - 1]; ringRun.head = d; ringRun.now = now; ringRun.len = len;
+  __sync_synchronize();
+  __atomic_store_n(&ringRun.tail->next, ring.in, __ATOMIC_RELEASE);
+  if (ring.onTop) { ringRun.t0 = micros(); ringRun.on = true; return; }
+  const uint32_t t0 = micros(), wait = 3000000 / max(panelHz(), 30) + 2000;
+  bool inside = false;
+  while (!(inside = ringHas(*now)) && micros() - t0 < wait) esp_rom_delay_us(5);
+  __atomic_store_n(&ringRun.tail->next, d, __ATOMIC_RELEASE);  // the panel's ring closed again behind it
+  __sync_synchronize();
+  ringRun.t0 = micros();
+  ringRun.on = true;
+  if (!inside) { ringStop(); ringShown--; ringMissed++; }  // (out again at once, should it go in late)
+}
+static uint32_t ringDue() {
+  if (!ringRun.on) return UINT32_MAX;
+  const uint32_t el = micros() - ringRun.t0;
+  return el >= ringRun.len ? 0 : ringRun.len - el;
+}
+
 void pushTaskFn(void*) {
   for (;;) {
-    bool haveFrame = xSemaphoreTake(pushGo, pdMS_TO_TICKS(50)) == pdTRUE;
+    // (a flash ring running: wake when it is due to come out)
+    const uint32_t due = ringDue();
+    const TickType_t wait = due == UINT32_MAX ? pdMS_TO_TICKS(50) : min<TickType_t>(pdMS_TO_TICKS(50), (due + 999) / 1000 / portTICK_PERIOD_MS);
+    bool haveFrame = xSemaphoreTake(pushGo, wait) == pdTRUE;
+    if (ringDue() == 0) ringStop();
     int b = wantBrightness;
     if (b >= 0) { wantBrightness = -1; display->setBrightness8((uint8_t)b); }
     if (!haveFrame) continue;  // (timed out: still picks up brightness changes while off)
     uint32_t t0 = micros();
     const fx::RGB* f = frames[pushSlot];
     const int lw = pushLW, lh = pushLH, rot = pushRot;
-    for (int y = 0; y < lh; y++)
-      for (int x = 0; x < lw; x++) putPixel(x, y, f[y * lw + x], rot);
+    // Extra brightness. With one buffer the panel shows the buffer while it is drawn, so a slot must
+    // never hold one row's picture with another row's address, even for a moment: slots that are not a
+    // bright pair's own (now, or in the plan still showing) go dark first, then the addresses go back to
+    // normal, then only the bright pairs are drawn, then copied (applyBoost). After a boost, the same
+    // first steps, then the whole picture.
+    frameStruct* fb = display->*panelGet(PanelFb());
+    BoostedBuf* was = nullptr;
+    for (auto& bb : boosted) if (bb.fb == fb) was = &bb;
+    bool boost = pushBoost;
+    const int R = fb->rowBits.size();
+    bool keepPic = boost && pushKeep;
+    bool own[32] = {false}, flash[32] = {false};  // flash: a pair other slots copy
+    if (boost && !keepPic)
+      for (int k = 0; k < R; k++) {
+        own[k] = pushMap[k] == k;
+        if (pushMap[k] != 255 && pushMap[k] != k) flash[pushMap[k]] = true;
+      }
+    bool idleGiven = false;
+    // a flash on its own (keepPic) goes through the small DMA ring; if it can't, the frame is drawn plainly
+    dma_descriptor_t* ringD = nullptr;
+    uint32_t ringN = 0;
+    volatile uint32_t* ringNow = nullptr;
+    bool useRing = false;
+    if (keepPic && !doubleBuffered && pushRingN >= 1 && pushRingN <= RING_MAXF && pushRingMask) {
+      Bus_Parallel16& bus = display->*panelGet(BusRob());
+      ringD = bus.*panelGet(DescRob());
+      ringN = bus.*panelGet(DescNRob());
+      ringNow = gdmaNow();
+      ringStop();  // a flash still showing ends here
+      useRing = ringD && ringN && ringNow && !ringHas(*ringNow) && fb->rowBits[0]->width == PW;
+    }
+    if (boost && !useRing) ringStop();  // a bolt's slot plan never runs with the flash ring in
+    if (keepPic && !useRing) {  // drawn as a plain frame
+      boost = false; keepPic = false;
+      for (int k = 0; k < R; k++) { own[k] = false; flash[k] = false; }
+    }
+    if (useRing) {
+      // the frame drawn as usual (the panel's buffer is never touched for the flash), then the small ring
+      // built with the flash in white, then put in for a moment
+      if (was) {
+        for (int k = 0; k < R; k++) if (was->map[k] != k) darkSlot(fb->rowBits[k].get());
+        ownAddresses(fb);
+        was->fb = nullptr;
+      }
+      for (int y = 0; y < lh; y++)
+        for (int x = 0; x < lw; x++) putPixel(x, y, f[y * lw + x], rot);
+      if (useRing) useRing = ringBuild(fb, ringD, ringN, pushRingPairs, pushRingN, pushRingMask, ringD, pushFlashOnTop);
+      pushUs = micros() - t0;
+      xSemaphoreGive(pushIdle);  // the frame is used: the next can be handed over meanwhile
+      idleGiven = true;
+      if (useRing) ringStart(ringD, ringN, ringNow, pushFlashFrames * RING_FRAME_US);
+      else ringMissed++;
+    } else if (boost || was) {
+      for (int k = 0; k < R; k++) {
+        const bool keep = boost ? own[k] && !flash[k] && (!was || was->map[k] == k) : was->map[k] == k;
+        if (!keep) darkSlot(fb->rowBits[k].get());
+      }
+      ownAddresses(fb);
+    }
+    if (idleGiven) {
+      // (done above)
+    } else if (boost) {
+      for (int y = 0; y < lh; y++)
+        for (int x = 0; x < lw; x++) {
+          const int py = rot == 0 ? y : rot == 1 ? PH - 1 - x : rot == 2 ? PH - 1 - y : x;  // as putPixel
+          if (own[py % R]) putPixel(x, y, f[y * lw + x], rot);
+        }
+      applyBoost(fb, pushMap);
+      if (!was) for (auto& bb : boosted) if (!bb.fb) { was = &bb; break; }
+      if (was) { was->fb = fb; memcpy(was->map, pushMap, sizeof(was->map)); }
+    } else {
+      if (was) was->fb = nullptr;
+      for (int y = 0; y < lh; y++)
+        for (int x = 0; x < lw; x++) putPixel(x, y, f[y * lw + x], rot);
+    }
+    if (idleGiven) continue;
     if (doubleBuffered) display->flipDMABuffer();  // waits for the panel: on this core it costs nothing
     pushUs = micros() - t0;
     xSemaphoreGive(pushIdle);
   }
 }
 
-void powerLimit(const fx::RGB* f, int n) {
-  static uint16_t lin[256];  // CIE 1931 lightness -> LED duty, 0..1024 (as the panel library does)
+// CIE 1931 lightness -> LED duty, 0..1024 (as the panel library does)
+const uint16_t* cieLin() {
+  static uint16_t lin[256];
   static bool init = false;
   if (!init) {
     for (int i = 0; i < 256; i++) {
@@ -896,6 +1201,11 @@ void powerLimit(const fx::RGB* f, int n) {
     }
     init = true;
   }
+  return lin;
+}
+
+void powerLimit(const fx::RGB* f, int n) {
+  const uint16_t* lin = cieLin();
   uint32_t sum = 0;
   for (int i = 0; i < n; i++) sum += lin[f[i].r] + lin[f[i].g] + lin[f[i].b];
   float load = sum / (3.f * 1024.f * n);  // 0..1, 1 = full white
@@ -910,6 +1220,157 @@ void powerLimit(const fx::RGB* f, int n) {
   powerScale = target < powerScale ? target : powerScale + (target - powerScale) * 0.05f;
   powerEstimate = BOARD_A + full * powerScale;
   applyBrightness(false);
+}
+
+// ---------------------------------------------------------------- extra brightness: which rows
+// While the effect marks a flash (Effect::boostMask), turn the columns / rows it covers into the panel's
+// row pairs and give each up to BOOST_GAIN slots (applyBoost). A pair's row switches are made to be on
+// 1/32 of the time, so a boost lasts at most BOOST_MS and then waits twice as long. The average current
+// goes up with the gain (the peak doesn't: still one pair at a time), so the gain stays in the budget.
+const int BOOST_GAIN = 8;
+const uint32_t BOOST_MS = 600;
+struct BoostStats { uint32_t asked = 0, shown = 0; uint8_t pairs = 0, gain = 0; } boostStats;  // for /api/diag
+// ---------------------------------------------------------------- row test (/api/rowtest)
+// Four numbered tests, each: the number on a black panel (1.5 s), then a black panel with one line along
+// panel row 40 (pair 8) for 3.5 s. 1: grey 180, drawn normally. 2: full white, drawn normally (the most
+// without a boost). 3: grey 180 boosted 8x (the most extra brightness uses). 4: grey 180 boosted 32x
+// (the row lit the whole refresh; about 1 A by the power model, within a 3 A supply).
+// Returns 0 (no test running), 1 (draw as normal) or 2 (boost with map).
+void showMsg(const String& a, const String& b, const String& c, uint32_t ms);  // further down
+uint32_t rowTestAt = 0;
+int rowTestFrame(fx::RGB* f, uint8_t* map) {
+  if (!rowTestAt) return 0;
+  const uint32_t t = millis() - rowTestAt;
+  const int test = 1 + t / 5000;
+  if (test > 4) { rowTestAt = 0; return 0; }
+  static int labelled = 0;
+  memset(f, 0, sizeof(fx::RGB) * LW * LH);
+  if (t % 5000 < 1500) {
+    if (labelled != test) { labelled = test; showMsg("TEST", String(test), "", 1500); }
+    return 1;
+  }
+  labelled = 0;
+  const int rot = cfg.rotation, line = 40;
+  const uint8_t v = test == 2 ? 255 : 180;
+  for (int y = 0; y < LH; y++)
+    for (int x = 0; x < LW; x++) {
+      const int py = rot == 0 ? y : rot == 1 ? PH - 1 - x : rot == 2 ? PH - 1 - y : x;
+      if (py == line) f[y * LW + x] = {v, v, v};
+    }
+  if (test <= 2) return 1;
+  for (int k = 0; k < 32; k++) map[k] = test == 4 || (k >= 8 && k < 16) ? 8 : 255;
+  return 2;
+}
+
+bool boostPlan(fx::Effect* e, const fx::Params& p, const fx::RGB* f, uint8_t* map) {
+  static bool on = false;
+  static uint32_t since = 0, coolUntil = 0;
+  uint8_t* cols = boostCols; uint8_t* rows = boostRows;
+  const uint32_t now = millis();
+  memset(boostCols, 0, sizeof(boostCols)); memset(boostRows, 0, sizeof(boostRows));
+  bool want = cfg.on && (int32_t)(now - coolUntil) >= 0 && LW <= 256 && LH <= 256 && e->boostMask(p, cols, rows);
+  if (want && !on) { on = true; since = now; }
+  if (on && (!want || now - since > BOOST_MS)) {
+    on = false;
+    coolUntil = now + max<uint32_t>(2 * (now - since), 300);
+  }
+  if (!on) return false;
+  boostStats.asked++;
+  const int R = PH / 2, N = LW * LH, rot = cfg.rotation;
+  if (R > 32) return false;
+  // the panel row of logical (x, y), as putPixel: turned a quarter, the panel's rows are the columns
+  bool mark[32] = {false};
+  if (rot & 1) { for (int x = 0; x < LW; x++) if (cols[x]) mark[(rot == 1 ? PH - 1 - x : x) % R] = true; }
+  else { for (int y = 0; y < LH; y++) if (rows[y]) mark[(rot == 0 ? y : PH - 1 - y) % R] = true; }
+  uint8_t sel[32];
+  int n = 0;
+  for (int k = 0; k < R; k++) if (mark[k]) sel[n++] = k;
+  boostStats.pairs = n; boostStats.gain = 0;
+  if (!n || n > R / 2) return false;  // across most of the panel: nothing to gain (also the ring's limit)
+  // Keeping the picture (boostKeepsPicture): the effect draws the flash alone (Effect::boostFlash), and
+  // its pixels become the flash pairs' rows for the small DMA ring (pushTaskFn), each colour channel on
+  // or off (the ring's rows are lit fully).
+  const bool keepPic = e->boostKeepsPicture();
+  boostKeep = keepPic;
+  if (keepPic) {
+    static fx::RGB* fl = nullptr;
+    static int flN = 0;
+    if (flN != N) { heap_caps_free(fl); fl = (fx::RGB*)heap_caps_malloc(sizeof(fx::RGB) * N, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); flN = fl ? N : 0; }
+    if (!boostRingMask) {
+      boostRingMask = (uint8_t*)heap_caps_malloc(RING_MAXF * PW, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+      pushRingMask = (uint8_t*)heap_caps_malloc(RING_MAXF * PW, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+      if (!boostRingMask || !pushRingMask) { heap_caps_free(boostRingMask); heap_caps_free(pushRingMask); boostRingMask = pushRingMask = nullptr; }
+    }
+    if (!fl || !boostRingMask) return false;
+    memset(fl, 0, sizeof(fx::RGB) * N);
+    if (!e->boostFlash(p, fl)) return false;
+    int idx[32];
+    for (int k = 0; k < R; k++) idx[k] = -1;
+    int nr = 0;
+    for (int y = 0; y < LH; y++)
+      for (int x = 0; x < LW; x++) {
+        const fx::RGB c = fl[y * LW + x];
+        if (!(c.r | c.g | c.b)) continue;
+        const int py = rot == 0 ? y : rot == 1 ? PH - 1 - x : rot == 2 ? PH - 1 - y : x;  // as putPixel
+        if (idx[py % R] < 0) { if (nr == RING_MAXF) return false; idx[py % R] = nr++; }
+      }
+    if (!nr) return false;
+    // pairs in panel order, then their rows' colour bits (as putPixel: white balance, colour order; the
+    // top half of the panel on bits 0-2, the bottom on 3-5)
+    nr = 0;
+    for (int k = 0; k < R; k++) if (idx[k] >= 0) { idx[k] = nr; boostRingPairs[nr++] = k; }
+    memset(boostRingMask, 0, nr * PW);
+    const uint8_t* o = PERM[colOrder];
+    for (int y = 0; y < LH; y++)
+      for (int x = 0; x < LW; x++) {
+        const fx::RGB c = fl[y * LW + x];
+        if (!(c.r | c.g | c.b)) continue;
+        const int px = rot == 0 ? x : rot == 1 ? y : rot == 2 ? PW - 1 - x : PW - 1 - y;
+        const int py = rot == 0 ? y : rot == 1 ? PH - 1 - x : rot == 2 ? PH - 1 - y : x;
+        const uint8_t v[3] = {gainLut[0][c.r], gainLut[1][c.g], gainLut[2][c.b]};
+        uint8_t bits = (v[o[0]] >= 128 ? 1 : 0) | (v[o[1]] >= 128 ? 2 : 0) | (v[o[2]] >= 128 ? 4 : 0);
+        if (py >= R) bits <<= 3;
+        boostRingMask[idx[py % R] * PW + px] |= bits;
+      }
+    boostRingN = nr;
+    boostFrames = (uint8_t)constrain(e->boostFrames(p), 1, 16);
+    boostOnTop = e->boostOnTop(p);
+    boostStats.shown++; boostStats.pairs = nr; boostStats.gain = 32 / nr;
+    return true;
+  }
+  // amps each marked pair draws per slot it is lit in (the same model as powerLimit)
+  const uint16_t* lin = cieLin();
+  const float bfrac = cfg.brightness * MAX_BRIGHTNESS / 100.f / 255.f * powerScale;
+  const float perLoad = PANEL_WHITE_A * (PW * PH / 8192.f) * bfrac / (3.f * 1024.f * N);
+  uint32_t load = 0;
+  for (int y = 0; y < LH; y++)
+    for (int x = 0; x < LW; x++) {
+      const int py = rot == 0 ? y : rot == 1 ? PH - 1 - x : rot == 2 ? PH - 1 - y : x;
+      if (!mark[py % R]) continue;
+      const fx::RGB c = f[y * LW + x];
+      load += lin[c.r] + lin[c.g] + lin[c.b];
+    }
+  const float amps = load * perLoad;
+  int gain = min(R / n, BOOST_GAIN);
+  if (psuAmps && amps > 0.f) gain = min(gain, (int)((psuAmps * 0.9f - BOARD_A) / amps));
+  if (gain < 2) return false;
+  uint8_t count[32] = {0};
+  for (int k = 0; k < R; k++) map[k] = 255;
+  for (int i = 0; i < n; i++) { map[sel[i]] = sel[i]; count[sel[i]] = 1; }
+  int j = 0;
+  for (int k = 0; k < R; k++) {
+    if (map[k] != 255) continue;
+    for (int t = 0; t < n; t++, j++) {
+      const int s = sel[j % n];
+      if (count[s] < gain) { map[k] = s; count[s]++; j++; break; }
+    }
+  }
+  int least = gain;
+  for (int i = 0; i < n; i++) least = min<int>(least, count[sel[i]]);
+  if (least < 2) return false;
+  powerEstimate = BOARD_A + amps * least;
+  boostStats.shown++; boostStats.gain = least;
+  return true;
 }
 
 // ------------------------------------------------------------- web
@@ -1182,6 +1643,9 @@ String diagJson() {
   s += ",\"perf\":{\"mode\":" + String(cfg.mode) + ",\"target\":" + String(TARGET_FPS) + ",\"fps\":" + String(perf.fps, 1) +
        ",\"step\":" + String(perf.step, 2) + ",\"draw\":" + String(perf.draw, 2) + ",\"push\":" + String(perf.push, 2) +
        ",\"wait\":" + String(perfWaitMs, 2) + ",\"worst\":" + String(perfWorstMs, 1) + "}";
+  // extra brightness since boot: frames a flash was marked, frames boosted, the last one's row pairs and gain
+  s += ",\"boost\":{\"asked\":" + String(boostStats.asked) + ",\"shown\":" + String(boostStats.shown) +
+       ",\"pairs\":" + String(boostStats.pairs) + ",\"gain\":" + String(boostStats.gain) + ",\"ring\":" + String(ringShown) + ",\"ringMissed\":" + String(ringMissed) + ",\"ringUs\":" + String(ringUs) + "}";
   s += ",\"panel\":{\"w\":" + String(PW) + ",\"h\":" + String(PH) + ",\"lw\":" + String(LW) + ",\"lh\":" + String(LH) +
        ",\"rotation\":" + String(cfg.rotation) + ",\"bits\":" + String(panelBits) + ",\"double\":" + String(doubleBuffered ? 1 : 0) +
        ",\"on\":" + String(cfg.on ? 1 : 0) + ",\"brightness\":" + String(cfg.brightness) + ",\"applied\":" + String(appliedBrightness) +
@@ -1291,6 +1755,10 @@ void setupWeb() {
       }
     });
   server.on("/api/state", [] { server.send(200, "application/json", stateJson()); });
+  server.on("/api/rowtest", [] {  // the numbered row test (rowTestFrame), about 20 s
+    rowTestAt = millis() | 1;
+    server.send(200, "text/plain", "ok");
+  });
   server.on("/api/diag", [] { cors(); server.send(200, "application/json", diagJson()); });
   // Memory speed and the current effect's phase timings (fxProf, since the last call). Blocks for ~0.5 s.
   server.on("/api/bench", [] {
@@ -2153,6 +2621,8 @@ void loop() {
     for (int i = 0; i < LW * LH; i++) { frame[i].r = (frame[i].r * k) >> 8; frame[i].g = (frame[i].g * k) >> 8; frame[i].b = (frame[i].b * k) >> 8; }
   }
   FX_PROF(9, powerLimit(frame, LW * LH));
+  const int testFrame = rowTestFrame(frame, boostMap);
+  const bool boostFrame = display && (testFrame ? testFrame == 2 : boostPlan(e, p, frame, boostMap));  // before the clock is drawn over it
   if (cfg.clockOn) {
     time_t now = time(nullptr);
     if (now > 1700000000) {  // only once the time is known
@@ -2209,6 +2679,15 @@ void loop() {
   xSemaphoreTake(pushIdle, portMAX_DELAY);  // previous frame sent (normally already done)
   uint32_t td = micros();
   pushSlot = frameIdx; pushRot = cfg.rotation; pushLW = LW; pushLH = LH;
+  pushBoost = boostFrame;
+  pushKeep = boostFrame && !testFrame && boostKeep;
+  if (boostFrame) memcpy(pushMap, boostMap, sizeof(pushMap));
+  if (pushKeep) {
+    pushRingN = boostRingN;
+    memcpy(pushRingPairs, boostRingPairs, sizeof(pushRingPairs));
+    memcpy(pushRingMask, boostRingMask, boostRingN * PW);
+    pushFlashFrames = boostFrames; pushFlashOnTop = boostOnTop;
+  }
   xSemaphoreGive(pushGo);
   frameIdx ^= 1;
   frame = frames[frameIdx];

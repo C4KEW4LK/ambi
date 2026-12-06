@@ -5,7 +5,9 @@ namespace fx {
 // ---------------------------------------------------------------- Fireworks
 // Rockets rise from behind a city skyline and burst: peonies, chrysanthemums, drooping willows,
 // rings, crossettes that split, glitter and palms, each lighting up the sky for a moment, with a
-// quick finale now and then. Amount = how often, amount2 = burst size, flag = reflections in water.
+// quick finale now and then. Amount = how often, amount2 = burst size, flag = reflections in water,
+// amount3 = extra brightness (off, or a 2 x 2 white flash at each burst's centre that the panel lights far
+// brighter for a moment).
 class Fireworks : public Effect {
   static const int MAXP = 1600;
   enum { ROCKET = 0, SPARK, EMBER, SPLIT, GLITTER, COMET };
@@ -15,6 +17,7 @@ class Fireworks : public Effect {
   int np = 0;
   float launchAcc = 0, finaleT = 0, finaleLeft = 0, flash = 0, flX = 0, flY = 0;
   Col flC = {0, 0, 0};
+  int boostLeft = 0;  // extra brightness: frames left of the newest burst shown on its own (its first instant)
   float sky[160];       // skyline height per column
   struct Pal { Col top, hor, c[5]; };
   static const Pal& pal(int i) {
@@ -57,7 +60,7 @@ class Fireworks : public Effect {
     const float R = fminf(W, H) * (0.16f + 0.16f * p.amount2) * (0.75f + 0.5f * rng.f());
     Col c1 = P.c[rng.next() % 5], c2 = (rng.next() & 1) ? c1 : P.c[rng.next() % 5];
     int type = rng.next() % 7;
-    flash = 1.f; flX = x; flY = y; flC = c1;
+    flash = 1.f; flX = x; flY = y; flC = c1; boostLeft = 1;
     int n = 40 + (int)(70.f * p.amount2);
     const float k = 2.4f;  // drag: sparks coast out to about R
     for (int i = 0; i < n; i++) {
@@ -94,7 +97,7 @@ class Fireworks : public Effect {
   ~Fireworks() { free(pt); free(cv); }
   void release() override { free(pt); free(cv); pt = nullptr; cv = nullptr; }
   void reset(int w, int h) override {
-    W = w; H = h; T = 0; np = 0; launchAcc = 0.8f; finaleT = 0; finaleLeft = 0; flash = 0;
+    W = w; H = h; T = 0; np = 0; launchAcc = 0.8f; finaleT = 0; finaleLeft = 0; flash = 0; boostLeft = 0;
     free(pt); free(cv);
     pt = (Pt*)malloc(sizeof(Pt) * MAXP);
     cv = (float*)calloc(3 * w * h, sizeof(float));
@@ -108,6 +111,7 @@ class Fireworks : public Effect {
   }
   void step(float dt, const Params& p) override {
     T += dt;
+    if (boostLeft > 0) boostLeft--;
     if (!pt || !cv) return;
     const bool water = p.flag;
     // launches: a steady show, and a quick finale about once a minute
@@ -121,6 +125,7 @@ class Fireworks : public Effect {
     for (int i = 0; i < 3 * WH; i++) cv[i] *= keep;
     flash *= expf(-dt / 0.12f);
     const float g = H * 0.5f;
+    const float dragEmber = expf(-1.6f * dt), dragSpark = expf(-2.4f * dt);
     int k = 0;
     const int n0 = np;
     for (int i = 0; i < n0; i++) {
@@ -133,9 +138,8 @@ class Fireworks : public Effect {
         deposit(q.x + (rng.f() - 0.5f) * 0.6f, q.y, {255, 170, 90}, 2.2f * dt / 0.0083f * 0.06f);
         if (q.vy > -H * 0.08f) { burst(q.x, q.y, p); alive = false; }
       } else {
-        float drag = q.kind == EMBER ? 1.6f : 2.4f;
         float gg = q.kind == EMBER ? g * 0.55f : g * 0.35f;
-        float e = expf(-drag * dt);
+        float e = q.kind == EMBER ? dragEmber : dragSpark;
         q.vx *= e; q.vy = q.vy * e + gg * dt;
         q.x += q.vx * dt; q.y += q.vy * dt;
         // brightness: hot white flash at first, fading out; glitter twinkles
@@ -165,27 +169,80 @@ class Fireworks : public Effect {
     for (int i = n0; i < np; i++) pt[k++] = pt[i];
     np = k;
   }
+  // extra brightness: as a shell bursts, a 2 x 2 white flash at its centre on top of the scene, which the
+  // panel makes far brighter for a moment (boostKeepsPicture)
+  static const int FLASH = 2;  // the flash's size in pixels
+  void flashBox(int& x0, int& y0) const { x0 = (int)floorf(flX) - 1; y0 = (int)floorf(flY) - 1; }
+  bool boostMask(const Params& p, uint8_t* cols, uint8_t* rows) const override {
+    if (!flashOn(clampf(p.amount3, 0.f, 1.f)) || boostLeft <= 0) return false;
+    int x0, y0;
+    flashBox(x0, y0);
+    bool any = false;
+    for (int k = 0; k < FLASH; k++) {
+      if (x0 + k >= 0 && x0 + k < W) { cols[x0 + k] = 1; any = true; }
+      if (y0 + k >= 0 && y0 + k < H) rows[y0 + k] = 1;
+    }
+    return any;
+  }
+  bool boostKeepsPicture() const override { return true; }
+  // extra brightness (amount3, a dropdown): off, or how and how long
+  bool boostOnTop(const Params& p) const override { return flashOnTop(clampf(p.amount3, 0.f, 1.f)); }
+  int boostFrames(const Params& p) const override { return flashFrames(clampf(p.amount3, 0.f, 1.f)); }
+  bool boostFlash(const Params& p, RGB* out) const override {
+    if (!flashOn(clampf(p.amount3, 0.f, 1.f)) || boostLeft <= 0) return false;
+    int x0, y0;
+    flashBox(x0, y0);
+    for (int y = y0; y < y0 + FLASH; y++)
+      for (int x = x0; x < x0 + FLASH; x++)
+        if (x >= 0 && y >= 0 && x < W && y < H) out[y * W + x] = {255, 255, 255};
+    return true;
+  }
+  // the trails' glow, 255 (1 - exp(-v / 160)), from a table (v in steps of 1, interpolated)
+  static const int TONE_N = 1024;
+  static const float* toneLut() {
+    static float t[TONE_N + 1];
+    static bool init = false;
+    if (!init) { for (int i = 0; i <= TONE_N; i++) t[i] = 255.f * (1.f - expf(-i / 160.f)); init = true; }
+    return t;
+  }
+  static inline float tone(const float* t, float v) {
+    if (v <= 0.f) return 0.f;
+    if (v >= TONE_N) return t[TONE_N];
+    const int i = (int)v;
+    return t[i] + (t[i + 1] - t[i]) * (v - i);
+  }
   void draw(RGB* out, const Params& p) override {
+    drawScene(out, p);
+    if (flashOn(clampf(p.amount3, 0.f, 1.f)) && boostLeft > 0) {  // extra brightness: the burst's first instant, a white flash on top
+      int x0, y0;
+      flashBox(x0, y0);
+      for (int y = y0; y < y0 + FLASH; y++)
+        for (int x = x0; x < x0 + FLASH; x++)
+          if (x >= 0 && y >= 0 && x < W && y < H) out[y * W + x] = {255, 255, 255};
+    }
+  }
+  void drawScene(RGB* out, const Params& p) {
     const Pal P = use(p);
     const bool water = p.flag;
     const float wy = waterY(water);
     const int WH = W * H;
     const float fr = fminf(W, H) * 0.9f;
+    // the glow round a burst, exp(-(dx² + dy²) * 3), split into a column and a row factor
+    const bool glow = flash > 0.01f;
+    float gx[256], gy[256];
+    if (glow) {
+      for (int x = 0; x < W && x < 256; x++) { float d = (x - flX) / fr; gx[x] = expf(-d * d * 3.f); }
+      for (int y = 0; y < H && y < 256; y++) { float d = (y - flY) / fr; gy[y] = 0.18f * flash * expf(-d * d * 3.f); }
+    }
+    const float* tl = toneLut();
     for (int y = 0; y < H; y++) {
       if (y >= (int)wy) break;
       Col bg = mix(P.top, P.hor, clampf(y / wy, 0.f, 1.f));
       for (int x = 0; x < W; x++) {
         int o = y * W + x;
         Col c = bg;
-        if (flash > 0.01f) {  // the sky lights up round a burst
-          float dx = (x - flX) / fr, dy = (y - flY) / fr;
-          c = add(c, mul(flC, 0.18f * flash * expf(-(dx * dx + dy * dy) * 3.f)));
-        }
-        if (cv) {
-          c.r += 255.f * (1.f - expf(-cv[o] / 160.f));
-          c.g += 255.f * (1.f - expf(-cv[WH + o] / 160.f));
-          c.b += 255.f * (1.f - expf(-cv[2 * WH + o] / 160.f));
-        }
+        if (glow && x < 256 && y < 256) c = add(c, mul(flC, gx[x] * gy[y]));  // the sky lights up round a burst
+        if (cv) { c.r += tone(tl, cv[o]); c.g += tone(tl, cv[WH + o]); c.b += tone(tl, cv[2 * WH + o]); }
         // skyline in front, with a few lit windows
         float bh = x < 160 && !p.flag2 ? sky[x] : 0.f;  // flag2: no city
         if (y >= wy - bh) {
@@ -216,4 +273,5 @@ class Fireworks : public Effect {
 FX_REGISTER(fireworks, fx::effect<fx::Fireworks>("fireworks", "Fireworks")
     .group("sky", 100)
     .amount2(50)
-    .card(R"card(tog2:'Reflections in water',tog3:'Hide the city',cc:['Night sky','Shell colour 1','Shell colour 2','Shell colour 3'],cl:['Night sky','Sparks','Bright sparks'],amt:'How often',amt2:'Burst size',pals:[['Festival','#ff3c3c','#50a0ff'],['Gold','#ffa032','#fff0c8'],['Red, white and blue','#ff2832','#3c64ff'],['Neon','#ff28c8','#28e6ff'],['Silver','#aabee6','#ffffff'],['Rose','#ff5a96','#ffaac8'],['Ocean','#28a0ff','#3cf0dc'],['Green and gold','#3cff64','#ffd250']])card"));
+    .amount3(0)  // extra brightness off
+    .card(R"card(tog2:'Reflections in water',tog3:'Hide the city',amt3:'Extra brightness (a bright white flash as each burst opens)',amt3Opts:['Off','On top of the picture, 1 frame (8 ms)','On top of the picture, 2 frames (17 ms)','On top of the picture, 3 frames (25 ms)','On top of the picture, 4 frames (33 ms)','On top of the picture, 6 frames (50 ms)','On top of the picture, 8 frames (67 ms)','On its own, 1 frame (8 ms)','On its own, 2 frames (17 ms)','On its own, 3 frames (25 ms)','On its own, 4 frames (33 ms)','On its own, 6 frames (50 ms)','On its own, 8 frames (67 ms)'],cc:['Night sky','Shell colour 1','Shell colour 2','Shell colour 3'],cl:['Night sky','Sparks','Bright sparks'],amt:'How often',amt2:'Burst size',pals:[['Festival','#ff3c3c','#50a0ff'],['Gold','#ffa032','#fff0c8'],['Red, white and blue','#ff2832','#3c64ff'],['Neon','#ff28c8','#28e6ff'],['Silver','#aabee6','#ffffff'],['Rose','#ff5a96','#ffaac8'],['Ocean','#28a0ff','#3cf0dc'],['Green and gold','#3cff64','#ffd250']])card"));
