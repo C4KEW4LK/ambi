@@ -63,6 +63,9 @@ struct Params {
   bool flag = false;    // on / off option, only used by some effects (snow / leaves: settled layer)
   bool flag2 = false;   // a second on / off option (Voronoi: borders only)
   bool flag3 = false;   // a third (murmuration: trees)
+  // real seconds since the last step, whatever the speed slider says: for settings that are times
+  // ("Time per pattern", "Every 2 min"), which the step's dt (scaled by the speed) would shorten
+  float realDt = 0.f;
   bool secondary = false;  // an extra drawing of the same frame (palette cross-fade): don't change any state
   // accelerometer "down" in the effect's own (rotated) frame, in g: x right, y down.
   // Only used by the tilt tank; imu = false when there is no (working) IMU.

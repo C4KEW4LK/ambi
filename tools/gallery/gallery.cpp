@@ -91,6 +91,7 @@ int main(int argc, char** argv) {
       p.epoch = ep; p.secFrac = fmod(t, 1.0); p.tzMin = 660;
       uint32_t loc = ep + 660 * 60; p.hour = loc / 3600 % 24; p.minute = loc / 60 % 60; p.second = loc % 60;
       p.month = 12; p.mday = 5; p.wday = 6;
+      p.realDt = dt;
       e->step(dt * speed, p);
       if (s >= warmSteps && (s - warmSteps) % every == 0) { ditherReset(); e->draw(o, p); fwrite(o, 3, W * H, F); }
     }

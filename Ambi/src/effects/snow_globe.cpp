@@ -90,8 +90,8 @@ class SnowGlobe : public Effect {
       float l = sqrtf(lpx * lpx + lpy * lpy);
       if (l > 0.5f) { gx = lpx / l; gy = lpy / l; }
     }
-    static const float EVERY[4] = {1e9f, 60.f, 30.f, 15.f};  // effect seconds (1x = half speed)
-    autoT += dt;
+    static const float EVERY[4] = {1e9f, 120.f, 60.f, 30.f};  // real seconds, whatever the speed
+    autoT += p.realDt;
     if (autoT > EVERY[optIndex(p.amount2, 4)] && swirl < 0.05f) shake(1.f, 0.f, 0.f);
     swirl *= expf(-dt / 3.f);
     const float fall = R * 0.035f, R2 = (R - 1.5f) * (R - 1.5f);  // flakes sink slowly
