@@ -9,18 +9,25 @@ namespace fx {
 // Drops of ink fall into still water: heavier than the water, they sink in curling plumes and
 // mushroom clouds, then slowly spread and fade. A small fluid simulation (half resolution) moves
 // the water; the ink is carried at full resolution. Amount = drops, amount2 = swirl, flag = drops come in
-// from any side (else from the top), flag2 = gravity (off: the ink doesn't sink, it just drifts and spreads).
+// from any side (else from the top), flag2 = gravity (off: the ink doesn't sink, it just drifts and spreads),
+// amount3 = momentum (Low / Medium / High): how long the water keeps moving once a drop has pushed it (and,
+// with gravity, how hard drops push as they arrive). Water pushed in one spot turns into a pair of opposite
+// swirls (the 2D view of a vortex ring), which carries the drop on as a mushroom even with no gravity.
 class Ink : public Effect {
   int gw = 0, gh = 0, N = 0;
   float* mem = nullptr;
   float *u = nullptr, *v = nullptr, *u0 = nullptr, *v0 = nullptr, *pr = nullptr, *dv = nullptr, *cu = nullptr, *dn = nullptr;
-  float* dye = nullptr;  // 3 planes, W x H (ink 1, 2, 3), plus 3 more for the next step
+  // the ink, W x H pixels of 3 floats (ink 1, 2, 3) side by side, and the same again for the next step.
+  // Side by side, not as 3 planes: the planes were 32 KB apart in PSRAM, so reading 3 and writing 3 of
+  // them at once kept evicting each other from the cache (most reads missed, ~0.5 us each)
+  float* dye = nullptr;
   float* dye2 = nullptr;
   float dropAcc = 0;
   // drops on their way in: they start above the panel and fall into view, so none just appear
   struct Fall { float x, y, r, mx, my, gone; int ch; bool on; };  // m: the way it's moving (in from its edge); gone: how far in
   static const int NFALL = 4;
   bool grav = true;  // flag2
+  int mom = 0;       // amount3: momentum, 0 Low (the original behaviour), 1 Medium, 2 High
   // the cycle: 0 drops keep coming until the water is full of ink, 1 hold (no more drops), 2 clear
   // (the ink fades away), then the water settles and it starts again
   int phase = 0, drops = 0; float phaseT = 0, inkTot = 0;
@@ -55,12 +62,6 @@ class Ink : public Effect {
     int ix = (int)x, iy = (int)y; float fx = x - ix, fy = y - iy;
     const float* a = f + iy * gw + ix;
     return lerpf(lerpf(a[0], a[1], fx), lerpf(a[gw], a[gw + 1], fx), fy);
-  }
-  float ds(const float* f, float x, float y) const {  // dye, pixel units (pixel centres at +0.5)
-    x = clampf(x - 0.5f, 0.f, W - 1.001f); y = clampf(y - 0.5f, 0.f, H - 1.001f);
-    int ix = (int)x, iy = (int)y; float fx = x - ix, fy = y - iy;
-    const float* a = f + iy * W + ix;
-    return lerpf(lerpf(a[0], a[1], fx), lerpf(a[W], a[W + 1], fx), fy);
   }
   void walls() {
     for (int y = 0; y < gh; y++) { u[y * gw] = 0; u[y * gw + gw - 1] = 0; }
@@ -103,7 +104,7 @@ class Ink : public Effect {
     for (int yy = (int)fmaxf(0.f, y - r - 1); yy <= (int)(y + r + 1) && yy < H; yy++)
       for (int xx = (int)fmaxf(0.f, x - r - 1); xx <= (int)(x + r + 1) && xx < W; xx++) {
         float d = sqrtf((xx + 0.5f - x) * (xx + 0.5f - x) + (yy + 0.5f - y) * (yy + 0.5f - y));
-        float& k = dye[f.ch * W * H + yy * W + xx];
+        float& k = dye[(yy * W + xx) * 3 + f.ch];
         k = fmaxf(k, amt * clampf(r - d + 0.5f, 0.f, 1.f));
       }
   }
@@ -122,17 +123,40 @@ class Ink : public Effect {
         else stamp(f, 0.9f, 1.4f);
       }
       const int gx = (int)(clampf(f.x, 0.f, W - 1.f) * 0.5f), gy = (int)(clampf(f.y, 0.f, H - 1.f) * 0.5f);
+      if (!grav) {
+        // no gravity: the water round the drop's head is brought up to the drop's own speed all the way
+        // in, so the water is already carrying the ink when the drop stops being drawn and nothing changes
+        // suddenly there (a single kick on arrival made the head burst apart). The pressure step turns the
+        // moving patch into a pair of swirls behind it, which build up as it goes and carry it on.
+        const float SPEED = 35.f;  // the drop's 70 px a second, in grid cells a second
+        const float a = fminf(1.f, 10.f * h);
+        for (int j = -2; j <= 1; j++)        // from 2 cells behind the head to 1 ahead
+          for (int k = -2; k <= 2; k++) {    // and 2 either side
+            int X = gx + (f.mx != 0 ? j * (int)f.mx : k), Y = gy + (f.my != 0 ? j * (int)f.my : k);
+            if (X <= 0 || Y <= 0 || X >= gw - 1 || Y >= gh - 1) continue;
+            const float wgt = a * (1.f - 0.2f * k * k) * (j == 1 ? 0.5f : 1.f);
+            const int i = Y * gw + X;
+            u[i] += (f.mx * SPEED - u[i]) * wgt; v[i] += (f.my * SPEED - v[i]) * wgt;
+          }
+        if (f.gone >= stop) f.on = false;  // arrived: the moving water carries it on from here
+        continue;
+      }
       if (f.gone < stop) {  // still coming in: the water just ahead of it starts moving its way
-        const float push = grav ? 20.f : 60.f;
+        const float push = 20.f;
         if (gx > 0 && gy > 0 && gx < gw - 1 && gy < gh - 1) { u[gy * gw + gx] += f.mx * push * h; v[gy * gw + gx] += f.my * push * h; }
         continue;
       }
-      // arrived moving in (as drops always did), with a little sideways wobble
-      for (int dy = -1; dy <= 2; dy++)
-        for (int dx = -1; dx <= 1; dx++) {
+      // arrived moving in (as drops always did), with a little sideways wobble. More momentum: a wider,
+      // harder push (strongest in the middle, as a drop is), which the pressure step rolls into a vortex pair
+      static const float KICK[3] = {1.f, 1.7f, 2.4f};
+      const int across = mom ? 2 : 1, ahead = mom ? 3 : 2;
+      for (int dy = -1; dy <= ahead; dy++)
+        for (int dx = -across; dx <= across; dx++) {
           int X = gx + (f.mx != 0 ? dy * (int)f.mx : dx), Y = gy + (f.my != 0 ? dy * (int)f.my : dx);
           if (X > 0 && Y > 0 && X < gw - 1 && Y < gh - 1) {
-            const float w = (rng.f() - 0.5f) * 3.f, kick = f.my > 0 && grav ? 14.f : 26.f;  // from the sides and below (or with no gravity to help) it pushes harder
+            const float w = (rng.f() - 0.5f) * 3.f;
+            const float shape = mom ? 1.f - 0.18f * dx * dx : 1.f;
+            const float kick = (f.my > 0 ? 14.f : 26.f) * KICK[mom] * shape;  // from the sides and below it pushes harder
             u[Y * gw + X] += f.mx * kick + f.my * w; v[Y * gw + X] += f.my * kick + f.mx * w;
           }
         }
@@ -147,10 +171,8 @@ class Ink : public Effect {
     if (p.imu) { float l = sqrtf(p.gx * p.gx + p.gy * p.gy); if (l > 0.5f) { dx = p.gx / l; dy = p.gy / l; } }
     for (int y = 0; y < gh; y++)
       for (int x = 0; x < gw; x++) {
-        int a = (2 * y) * W + 2 * x;
-        float s = 0;
-        for (int c = 0; c < 3; c++) { const float* d = dye + c * WH; s += d[a] + d[a + 1] + d[a + W] + d[a + W + 1]; }
-        dn[y * gw + x] = s * 0.25f;
+        const float* d = dye + ((2 * y) * W + 2 * x) * 3, *e = d + 3 * W;
+        dn[y * gw + x] = 0.25f * (d[0] + d[1] + d[2] + d[3] + d[4] + d[5] + e[0] + e[1] + e[2] + e[3] + e[4] + e[5]);
       }
     const float buoy = 26.f;
     for (int i = 0; i < N; i++) { u[i] += buoy * dn[i] * dx * h; v[i] += buoy * dn[i] * dy * h; }
@@ -166,8 +188,8 @@ class Ink : public Effect {
       for (int x = 2; x < gw - 2; x++) {
         int i = y * gw + x;
         float nx = 0.5f * (fabsf(cu[i + 1]) - fabsf(cu[i - 1])), ny = 0.5f * (fabsf(cu[i + gw]) - fabsf(cu[i - gw]));
-        float l = sqrtf(nx * nx + ny * ny) + 1e-5f;
-        nx /= l; ny /= l;
+        const float il = fastRsqrt(nx * nx + ny * ny + 1e-10f);
+        nx *= il; ny *= il;
         u[i] += eps * ny * cu[i] * h;
         v[i] -= eps * nx * cu[i] * h;
       }
@@ -199,19 +221,35 @@ class Ink : public Effect {
         u[i] -= 0.5f * (r - l); v[i] -= 0.5f * (b - t);
       }
     walls();
-    const float damp = 1.f - 0.25f * h;
+    static const float DAMP[3] = {0.25f, 0.08f, 0.03f};  // speed lost a second, by momentum
+    const float damp = 1.f - DAMP[mom] * h;
     for (int i = 0; i < N; i++) { u[i] *= damp; v[i] *= damp; }
-    // carry the ink (full resolution), slowly diluting it
-    float tot = 0;
-    for (int i = 0; i < 3 * WH; i++) tot += dye[i];
-    inkTot = tot / WH;
+    // carry the ink (full resolution), slowly diluting it, and add up how much there is
     const float fadeK = expf(-h * (phase == 2 ? 2.2f : 0.05f));  // clearing: gone in about 2 s
-    for (int y = 0; y < H; y++)
-      for (int x = 0; x < W; x++) {
-        float gx = (x + 0.5f) * 0.5f - 0.5f, gy = (y + 0.5f) * 0.5f - 0.5f;
-        float bx = x + 0.5f - 2.f * gs(u, gx, gy) * h, by = y + 0.5f - 2.f * gs(v, gx, gy) * h;
-        for (int c = 0; c < 3; c++) dye2[c * WH + y * W + x] = ds(dye + c * WH, bx, by) * fadeK;
+    float tot = 0;
+    for (int y = 0; y < H; y++) {
+      // the water's velocity at this pixel (bilinear from the half-resolution grid, shared by u and v)
+      const float gy = clampf((y + 0.5f) * 0.5f - 0.5f, 0.f, gh - 1.001f);
+      const int iy = (int)gy; const float fy = gy - iy;
+      float* o = dye2 + y * W * 3;
+      for (int x = 0; x < W; x++, o += 3) {
+        const float gx = clampf((x + 0.5f) * 0.5f - 0.5f, 0.f, gw - 1.001f);
+        const int ix = (int)gx; const float fx = gx - ix;
+        const int g = iy * gw + ix;
+        const float vu = lerpf(lerpf(u[g], u[g + 1], fx), lerpf(u[g + gw], u[g + gw + 1], fx), fy);
+        const float vv = lerpf(lerpf(v[g], v[g + 1], fx), lerpf(v[g + gw], v[g + gw + 1], fx), fy);
+        // where this pixel's ink was a moment ago: bilinear from there, all three inks at once
+        const float px = clampf(x - 2.f * vu * h, 0.f, W - 1.001f), py = clampf(y - 2.f * vv * h, 0.f, H - 1.001f);
+        const int jx = (int)px, jy = (int)py; const float ax = px - jx, ay = py - jy;
+        const float w11 = ax * ay, w10 = ay - w11, w01 = ax - w11, w00 = 1.f - ax - ay + w11;
+        const float* a = dye + (jy * W + jx) * 3, *b = a + 3 * W;
+        for (int c = 0; c < 3; c++) {
+          const float k = (a[c] * w00 + a[c + 3] * w01 + b[c] * w10 + b[c + 3] * w11) * fadeK;
+          o[c] = k; tot += k;
+        }
       }
+    }
+    inkTot = tot / WH;
     float* t = dye; dye = dye2; dye2 = t;
   }
  public:
@@ -242,24 +280,32 @@ class Ink : public Effect {
       memset(mem, 0, sizeof(float) * (8 * N + 6 * W * H));
       phase = 0; phaseT = 0; inkTot = 0; dropAcc = 0.7f; drops = 0;
     }
-    int ns = (int)ceilf(dt / 0.034f);
+    // steps of up to 0.07 s (the sim stays stable with long steps). Shorter ones made a slow frame
+    // need more steps, which made the next frame slower still, down to ~9 fps above 1x speed
+    int ns = (int)ceilf(dt / 0.07f);
     if (ns > 3) ns = 3;
     grav = p.flag2;
+    mom = optIndex(p.amount3, 3);
     for (int k = 0; k < ns; k++) { falling(dt / ns); sim(dt / ns, p); }
   }
   void draw(RGB* out, const Params& p) override {
     const Pal P = use(p);
-    const int WH = W * H;
+    // how much the ink covers the water: 1 - exp(-1.8 s), from a table (s = 0..4 in 256 steps)
+    static float cover[258];
+    static bool coverOk = false;
+    if (!coverOk) { for (int k = 0; k < 258; k++) cover[k] = 1.f - expf(-1.8f * k * (4.f / 256.f)); coverOk = true; }
     for (int y = 0; y < H; y++) {
       Col bg = mul(P.bg, 1.12f - 0.24f * y / H);  // light from above
       for (int x = 0; x < W; x++) {
         int i = y * W + x;
         if (!mem) { out[i] = toRGB(bg); continue; }
-        float c0 = dye[i], c1 = dye[WH + i], c2 = dye[2 * WH + i], s = c0 + c1 + c2;
+        const float* d = dye + i * 3;
+        const float c0 = d[0], c1 = d[1], c2 = d[2], s = c0 + c1 + c2;
         Col c = bg;
         if (s > 1e-4f) {
-          Col ink = mul(add(add(mul(P.ink[0], c0), mul(P.ink[1], c1)), mul(P.ink[2], c2)), 1.f / s);
-          c = mix(bg, ink, 1.f - expf(-1.8f * s));
+          Col ink = mul(add(add(mul(P.ink[0], c0), mul(P.ink[1], c1)), mul(P.ink[2], c2)), fastRecip(s));
+          const float q = fminf(s, 3.999f) * 64.f; const int k = (int)q;
+          c = mix(bg, ink, lerpf(cover[k], cover[k + 1], q - k));
         }
         out[i] = toRGB(c);
       }
@@ -272,5 +318,6 @@ class Ink : public Effect {
 FX_REGISTER(ink, fx::effect<fx::Ink>("ink", "Ink in water")
     .group("water", 80)
     .amount2(50)
+    .amount3(50)
     .flag2(1)
-    .card(R"card(tog2:'Drops from any side',tog3:'Gravity',cc:['Water','Ink 1','Ink 2','Ink 3'],cl:['Water','Ink','Ink 2'],amt:'Drops',amt2:'Swirl',pals:[['Neon inks','#ff28a0','#1ed2ff'],['Calligraphy','#464034','#820e18'],['Fire','#ff3c00','#ffaa14'],['Ocean','#14c8be','#2870ff'],['Sunset','#ff503c','#c8288c'],['Forest','#3cc850','#c8e63c'],['Violet','#a03cff','#ff5ac8'],['Ice','#78b4ff','#f0faff']])card"));
+    .card(R"card(tog2:'Drops from any side',tog3:'Gravity',cc:['Water','Ink 1','Ink 2','Ink 3'],cl:['Water','Ink','Ink 2'],amt:'Drops',amt2:'Swirl',amt3:'Momentum',amt3Opts:['Low','Medium','High'],pals:[['Neon inks','#ff28a0','#1ed2ff'],['Calligraphy','#464034','#820e18'],['Fire','#ff3c00','#ffaa14'],['Ocean','#14c8be','#2870ff'],['Sunset','#ff503c','#c8288c'],['Forest','#3cc850','#c8e63c'],['Violet','#a03cff','#ff5ac8'],['Ice','#78b4ff','#f0faff']])card"));
