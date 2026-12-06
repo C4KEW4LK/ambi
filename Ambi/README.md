@@ -70,7 +70,7 @@ Every other effect has a **React to sound** switch: the music pushes its speed a
 
 **Clap control** (under the Microphone switch): two claps in a quiet room can turn the panel on or off, or step to the next effect. It only listens for claps when no music is playing.
 
-The microphone is **off until you turn it on**: the *Microphone (sound effects)* switch under Brightness. With it off nothing is listening, the sound effects show *MIC OFF* on the panel, and the page shows a warning with a button to turn it on. The sound is analysed on the board (64 bands from 40 Hz to 16 kHz, levels, beats) and never leaves it. Levels adjust themselves to the room, so quiet music and a loud party both fill the display; steady background hum is ignored.
+The microphone is **off until you turn it on**: the *Microphone (sound effects)* switch under Brightness. With it off nothing is listening, the sound effects show *MIC OFF* on the panel, and the page shows a warning with a button to turn it on. The sound is processed locally on the board (64 bands from 40 Hz to 16 kHz, levels, beats) and is not stored. Levels adjust themselves to the room, so quiet music and a loud party both fill the display; steady background hum is ignored.
 
 Hardware: the microphones go into an ES7210 ADC on the shared I2C bus (address 0x40), sending 48 kHz stereo over I2S (MCLK 12, BCLK 43, WS 38, data 39). If no ES7210 answers, the page says so and the effects show *NO MIC*. The pins and ES7210 setup come from Waveshare's WLED guide for this board and the community ES7210 usermod; check the serial monitor (`Audio: ES7210 at 0x40, 48000 Hz`) if it doesn't respond.
 

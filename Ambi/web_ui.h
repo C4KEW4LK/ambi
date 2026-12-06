@@ -502,7 +502,7 @@ function render(){
  $('amtL').textContent=M.amt;
  {const MI=S.mic||{on:0,ok:0};
   $('mic').classList.toggle('on',!!MI.on);
-  $('micNote').textContent=!MI.on?'Off: nothing is listening. The sound effects need it on.':(MI.ok?'Listening. The sound is analysed on the panel and never leaves it.':'On, but no microphone answered on this board.');
+  $('micNote').textContent=!MI.on?'Nothing is listening. The sound effects need it on.':(MI.ok?'Sound is processed locally on the panel and is not stored.':'On, but no microphone answered on this board.');
   const wants=!!M.sound||(!!S.react[m]&&!M.clock&&!M.globe);
   const need=wants&&!(MI.on&&MI.ok);
   $('micWarn').style.display=need?'':'none';
