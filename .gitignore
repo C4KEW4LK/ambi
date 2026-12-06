@@ -1,0 +1,4 @@
+# Arduino build output (made by arduino-cli compile --export-binaries)
+Ambi/build/
+__pycache__/
+*.pyc

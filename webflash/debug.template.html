@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ambi Flasher</title>
+<style>
+:root{--bg:#0f0d12;--card:#18151d;--line:#2b2632;--text:#efe9f4;--dim:#968ea3;--lava:#ff6a1a;--err:#ff6b6b;--ok:#5fd38d;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:28px max(16px,env(safe-area-inset-left,0px));display:grid;gap:14px}
+h1{font:700 22px/1.2 "Space Grotesk",system-ui,sans-serif;margin:0}
+.sub{color:var(--dim);margin:0}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button{background:#121017;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 14px;font-size:14px;cursor:pointer}
+button.acc{background:var(--lava);border-color:var(--lava);color:#1a0a00;font-weight:600}
+button:disabled{opacity:.4;cursor:default}
+label{color:var(--dim);font-size:13.5px;display:flex;gap:6px;align-items:center}
+select{background:#121017;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px}
+#log{background:#08070a;border:1px solid var(--line);border-radius:12px;padding:12px;height:52vh;overflow:auto;font:12.5px/1.45 var(--mono);white-space:pre-wrap;word-break:break-all;margin:0}
+.err{color:var(--err)}.ok{color:var(--ok)}
+progress{width:220px;accent-color:var(--lava)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.card h2{font:600 16px/1.2 "Space Grotesk",system-ui,sans-serif;margin:0 0 10px;letter-spacing:.3px}
+.card ol,.card ul{margin:0;padding-left:20px;display:grid;gap:6px}
+code,kbd{font:13px var(--mono);background:#0b0a0e;border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+.warn{border-color:#5a4520;background:#1f1912}.warn h2{color:#ffc65a}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:500;font-size:12.5px;letter-spacing:.4px;text-transform:uppercase}
+.pin{font:13px var(--mono);white-space:nowrap}.tbl{overflow-x:auto}
+a{color:#ffb347}
+</style>
+</head>
+<body>
+<main>
+  <h1>Ambi flasher <span id="fwBadge" style="font:600 14px/1 var(--mono);color:#1a0a00;background:var(--lava);border-radius:999px;padding:5px 10px;vertical-align:middle"></span></h1>
+  <p class="sub">Flashes Ambi onto the Waveshare ESP32-S3-RGB-Matrix over USB from Chrome or Edge. The firmware is built into this page, so nothing else downloads while flashing.</p>
+  <section class="card">
+    <h2>Flash it</h2>
+    <ol>
+      <li>Plug the board in with a USB-C data cable and press <b>1. Connect</b>. Pick <code>USB JTAG/serial debug unit</code>.</li>
+      <li>First install: tick <b>Erase all flash first</b>. Updates: leave it unticked to keep your WiFi and settings.</li>
+      <li>Press <b>2. Flash Ambi</b>. It resets the board when done. <b>Serial monitor</b> shows it booting.</li>
+    </ol>
+    <p class="sub" style="margin-top:10px">Connect times out? Hold <kbd>BOOT</kbd>, tap <kbd>RESET</kbd>, release <kbd>BOOT</kbd>, tick <b>Board already in BOOT mode</b>, reload and try again. If something fails, press <b>Copy log</b>.</p>
+  </section>
+  <div class="bar">
+    <button class="acc" id="connect">1. Connect</button>
+    <button id="flash" disabled>2. Flash Ambi</button>
+    <button id="reset" disabled>Reset board</button>
+    <button id="monitor">Serial monitor</button>
+    <button id="copy">Copy log</button>
+  </div>
+  <div class="bar">
+    <label><input type="checkbox" id="noreset"> Board already in BOOT mode (no auto reset)</label>
+    <label><input type="checkbox" id="erase"> Erase all flash first</label>
+    <label>Update password <input type="password" id="usbPw" placeholder="blank = keep current" style="background:#121017;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px;width:170px"></label>
+    <label>WiFi at power-up <select id="wifiMode"><option value="0" selected>Always on</option><option value="1">Off until A + B are held for 3 s</option></select></label>
+    <label>Speed <select id="baud"><option>115200</option><option selected>460800</option><option>921600</option></select></label>
+    <label><input type="checkbox" id="debug"> Debug detail</label>
+    <progress id="prog" max="100" value="0" hidden></progress>
+  </div>
+  <pre id="log"></pre>
+  <!--wifi-update-->
+  <section class="card">
+    <h2>Update over WiFi</h2>
+    <p class="sub" style="margin:0 0 10px">No USB needed: sends the firmware above to a panel on your network. Settings are kept. If it fails, the panel keeps its current version.</p>
+    <div class="bar">
+      <label>Panel address <input type="text" id="otaAddr" value="ambi.local" style="background:#121017;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px;width:170px"></label>
+      <label>Password <input type="password" id="otaPw" style="background:#121017;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px;width:150px"></label>
+      <button id="otaCheck">Check panel</button>
+      <button class="acc" id="otaSend">Update over WiFi</button>
+      <progress id="otaProg" max="100" value="0" hidden></progress>
+    </div>
+  </section>
+  <!--/wifi-update-->
+<section class="card">
+    <h2>First run</h2>
+    <ol>
+      <li>Join the WiFi network <code>Ambi</code> (password <code>lavalamp123</code>) and open <code>http://192.168.4.1</code>.</li>
+      <li>Under <b>Setup</b>, enter your home WiFi and press <b>Save and restart</b>. After that, open <code>http://ambi.local</code>.</li>
+      <li>Calibrate the motion sensor in <b>Setup</b> (upright, then flat), then turn on <b>Auto-orient</b>.</li>
+      <li>Panel dark or showing noise? In <b>Setup</b>, change <b>Panel driver chip</b> to FM6126A and restart.</li>
+    </ol>
+  </section>
+
+  <section class="card">
+    <h2>Buttons</h2>
+    <div class="tbl"><table>
+      <tr><th>Button</th><th>Press</th><th>Hold 0.8 s</th></tr>
+      <tr><td>A <span class="pin">IO45</span></td><td>Next effect</td><td>Previous effect</td></tr>
+      <tr><td>B <span class="pin">IO46</span></td><td>Next colours</td><td>Power on / off</td></tr>
+      <tr><td>A + B</td><td>Brightness 25 → 50 → 75 → 100 %</td><td>Hold 3 s: WiFi on / off</td></tr>
+    </table></div>
+  </section>
+
+  <section class="card warn">
+    <h2>Wiring the buttons</h2>
+    <ul>
+      <li>Use the 4-pin header <b>U8</b>: pin 1 <span class="pin">IO45</span>, pin 2 <span class="pin">IO46</span>, pin 3 <span class="pin">3V3</span>, pin 4 <span class="pin">GND</span>.</li>
+      <li>Wire each button between its IO pin and <b>3V3</b>. The board already has 10 kΩ pull-downs, so a button wired to GND won't work.</li>
+      <li>IO45 and IO46 are boot strapping pins. Don't hold a button while powering on: IO45 held high at power-up stops the board from booting.</li>
+    </ul>
+  </section>
+  <p class="sub">Alternative installer: <a href="esp-web-tools.html">ESP Web Tools page</a> (no log view).</p>
+</main>
+<script id="fw" type="application/json">/*FIRMWARE*/</script>
+<script type="module">
+import { ESPLoader, Transport } from "./esptool-js/bundle.js";
+const $ = id => document.getElementById(id);
+const logEl = $("log");
+function out(s, cls) {
+  const span = document.createElement("span");
+  if (cls) span.className = cls;
+  span.textContent = s;
+  logEl.appendChild(span);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+const line = (s, cls) => out(s + "\n", cls);
+const term = { clean() { logEl.textContent = ""; }, writeLine: s => line(s), write: s => out(s) };
+const stamp = () => new Date().toLocaleTimeString();
+function step(name) { line(`[${stamp()}] ${name}`, "ok"); }
+function withTimeout(p, ms, what) {
+  let t;
+  return Promise.race([p, new Promise((_, rej) => t = setTimeout(() => rej(new Error(`${what} timed out after ${ms / 1000}s`)), ms))]).finally(() => clearTimeout(t));
+}
+
+let port = null, transport = null, loader = null, monitorAbort = null, fwInfo = null;
+
+// The firmware is embedded in this page (see build.py), so flashing needs no further downloads
+const firmware = (async () => {
+  const fw = JSON.parse(document.getElementById("fw").textContent);
+  fwInfo = fw;
+  $("fwBadge").textContent = "v" + fw.version;
+  document.title = `Ambi Flasher v${fw.version}`;
+  const files = fw.parts.map(p => {
+    const bin = atob(p.b64), data = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i);
+    return { path: p.path, data, address: p.offset };
+  });
+  line(`Firmware ${fw.version} ready: ${files.map(f => `${f.path.split("/").pop()} ${f.data.length} B @0x${f.address.toString(16)}`).join(", ")}`, "ok");
+  return files;
+})();
+firmware.catch(e => line(`ERROR loading firmware: ${e.message || e}. Reload the page.`, "err"));
+
+if (!("serial" in navigator)) line("This browser has no Web Serial. Use Chrome or Edge on a computer, from http://localhost or https.", "err");
+else if (!window.isSecureContext) line("This page isn't a secure origin, so USB access is blocked. Open it via http://localhost (port forward) or https.", "err");
+
+async function stopMonitor() {
+  if (monitorAbort) { await monitorAbort(); monitorAbort = null; }
+}
+
+$("connect").onclick = async () => {
+  try {
+    await stopMonitor();
+    if (transport) { try { await transport.disconnect(); } catch {} transport = null; }
+    step("Choose the board's port");
+    port = await navigator.serial.requestPort();
+    const info = port.getInfo();
+    line(`Port: USB VID 0x${(info.usbVendorId ?? 0).toString(16)} PID 0x${(info.usbProductId ?? 0).toString(16)}`);
+    const baud = +$("baud").value;
+    transport = new Transport(port, $("debug").checked);
+    loader = new ESPLoader({ transport, baudrate: baud, romBaudrate: baud, terminal: term, debugLogging: $("debug").checked });
+    const mode = $("noreset").checked ? "no_reset" : "default_reset";
+    step(`Connecting to the bootloader (reset mode: ${mode})`);
+    const chip = await withTimeout(loader.main(mode), 45000, "Connecting");
+    step(`Connected: ${chip}`);
+    step("Reading flash ID");
+    await withTimeout(loader.flashId(), 20000, "Reading flash ID");
+    $("flash").disabled = false; $("reset").disabled = false;
+    line("Ready. Press 2. Flash Ambi.", "ok");
+  } catch (e) {
+    line(`ERROR: ${e.message || e}`, "err");
+    line("If it timed out: hold BOOT, tap RESET, release BOOT, tick 'Board already in BOOT mode', reload this page and Connect again.", "err");
+    console.error(e);
+  }
+};
+
+$("flash").onclick = async () => {
+  $("flash").disabled = true;
+  try {
+    const fileArray = (await firmware).map(f => ({ data: f.data, address: f.address }));
+    // settings block read by the firmware at boot: "LPCF", version 1, WiFi mode, a new generation
+    // number (so it is applied once after this flash), rest 0xFF
+    const cfg = new Uint8Array(4096).fill(0xff);
+    cfg.set([0x4c, 0x50, 0x43, 0x46, 2, +$("wifiMode").value, 0, 0]);
+    new DataView(cfg.buffer).setUint32(8, (Date.now() / 1000) >>> 0, true);
+    const pw = new TextEncoder().encode($("usbPw").value.slice(0, 40));
+    if (pw.length) { cfg.set(pw, 12); cfg[12 + pw.length] = 0; }  // blank: left as 0xFF = keep the current password
+    fileArray.push({ data: cfg, address: fwInfo.cfgAddr });
+    line(`  settings: WiFi ${+$("wifiMode").value ? "off until A + B are held" : "always on"} (block at 0x${fwInfo.cfgAddr.toString(16)})`);
+    if ($("erase").checked) {
+      step("Erasing all flash (32 MB can take 1-3 minutes)");
+      await withTimeout(loader.eraseFlash(), 300000, "Erasing");
+      step("Erased");
+    }
+    step("Writing");
+    $("prog").hidden = false;
+    const total = fileArray.reduce((a, f) => a + f.data.length, 0);
+    let done = 0, lastPct = -1;
+    await loader.writeFlash({
+      fileArray, flashMode: "keep", flashFreq: "keep", flashSize: "keep", eraseAll: false, compress: true,
+      reportProgress: (i, written, tot) => {
+        const pct = Math.floor((done + written / tot * fileArray[i].data.length) / total * 100);
+        $("prog").value = pct;
+        if (written === tot) done += fileArray[i].data.length;
+        if (pct !== lastPct && pct % 10 === 0) { lastPct = pct; line(`  ${pct}%`); }
+      },
+    });
+    step("Write finished. Resetting the board");
+    await loader.after("hard_reset");
+    line("Done. If the panel doesn't change within a few seconds, press RESET on the board.", "ok");
+    line("Tip: press Serial monitor to watch it boot.", "ok");
+  } catch (e) {
+    line(`ERROR: ${e.message || e}`, "err");
+    console.error(e);
+  } finally {
+    $("flash").disabled = false;
+  }
+};
+
+$("reset").onclick = async () => {
+  try { step("Hard reset"); await loader.after("hard_reset"); } catch (e) { line(`ERROR: ${e.message || e}`, "err"); }
+};
+
+$("monitor").onclick = async () => {
+  try {
+    await stopMonitor();
+    if (transport) { try { await transport.disconnect(); } catch {} transport = null; loader = null; }
+    $("flash").disabled = true; $("reset").disabled = true;
+    if (!port) port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    step("Serial monitor (115200). Resetting the board so you see it boot");
+    await port.setSignals({ dataTerminalReady: false, requestToSend: true });
+    await new Promise(r => setTimeout(r, 120));
+    await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+    const reader = port.readable.getReader();
+    const dec = new TextDecoder();
+    let stop = false;
+    monitorAbort = async () => { stop = true; try { await reader.cancel(); } catch {} reader.releaseLock(); await port.close(); };
+    (async () => {
+      try {
+        while (!stop) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          out(dec.decode(value, { stream: true }));
+        }
+      } catch (e) { if (!stop) line(`Monitor stopped: ${e.message || e}`, "err"); }
+    })();
+  } catch (e) {
+    line(`ERROR: ${e.message || e}`, "err");
+  }
+};
+
+// ---- update over WiFi: POST the app image to the panel's /update (it allows this page cross-origin)
+if ($("otaSend")) {  // not on the GitHub Pages copy: an https page can't reach the panel's http address
+const panelUrl = () => "http://" + $("otaAddr").value.trim().replace(/^https?:\/\//, "").replace(/\/$/, "");
+$("otaCheck").onclick = async () => {
+  try {
+    step(`Checking ${panelUrl()}`);
+    const v = await withTimeout(fetch(panelUrl() + "/api/version").then(r => r.json()), 8000, "Checking the panel");
+    const fw = await firmware;
+    line(`Panel is running ${v.fw}${v.pw ? " (update password set)" : ""}. This page has ${fwInfo.version}.`, "ok");
+  } catch (e) {
+    line(`Couldn't reach the panel: ${e.message || e}. Check the address (or use its IP) and that it's on your WiFi.`, "err");
+  }
+};
+$("otaSend").onclick = async () => {
+  const files = await firmware;
+  const app = files.find(f => f.path.endsWith("Ambi.bin"));
+  const fd = new FormData();
+  fd.append("firmware", new Blob([app.data], { type: "application/octet-stream" }), "Ambi.bin");
+  const x = new XMLHttpRequest();
+  x.open("POST", panelUrl() + "/update?key=" + encodeURIComponent($("otaPw").value));
+  $("otaProg").hidden = false; $("otaSend").disabled = true;
+  step(`Sending firmware ${fwInfo.version} (${app.data.length} bytes) to ${panelUrl()}`);
+  let last = -1;
+  x.upload.onprogress = e => {
+    if (!e.lengthComputable) return;
+    const pc = Math.floor(e.loaded / e.total * 100);
+    $("otaProg").value = pc;
+    if (pc !== last && pc % 10 === 0) { last = pc; line(`  ${pc}%`); }
+  };
+  x.onload = () => {
+    $("otaSend").disabled = false;
+    if (x.status === 200) line(`${x.responseText} Give it about 10 seconds, then press Check panel.`, "ok");
+    else line(x.responseText || `Update failed (HTTP ${x.status})`, "err");
+  };
+  x.onerror = () => { $("otaSend").disabled = false; line("Upload failed: couldn't reach the panel or the connection dropped.", "err"); };
+  x.send(fd);
+};
+}
+
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText(logEl.textContent); line("(log copied)", "ok"); }
+  catch { const r = document.createRange(); r.selectNodeContents(logEl); getSelection().removeAllRanges(); getSelection().addRange(r); }
+};
+</script>
+</body>
+</html>

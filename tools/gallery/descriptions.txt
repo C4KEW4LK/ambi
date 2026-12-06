@@ -1,0 +1,87 @@
+# One line per effect: its name as on the web page, a tab, then a sentence for the gallery page (docs/effects/README.md).
+Lava lamp	A lava lamp: soft blobs of hot wax rise, merge, split and sink again.
+Fire	Flickering flames rising from a bed of embers.
+Candles	A row of candles with wavering flames that the draught bends, slowly burning down.
+Embers	Glowing sparks drifting up from a fire below.
+Fireflies	Fireflies blinking on and off in the dark over a treeline.
+Bokeh	Soft out-of-focus lights drifting at different depths.
+Plasma	Smoothly flowing bands of colour, the classic demo-scene plasma.
+Pool light	The rippling light patterns on the floor of a swimming pool.
+Wave machine	A wave machine desk toy: two liquids rocking in a tank, simulated as particles.
+Beach	Waves rolling in and foaming up a sandy beach.
+Open sea	The sea out to the horizon in perspective, with a glitter path under the sun or moon.
+Ocean from above	The sea seen straight down as from a plane, or as an isometric block with its sides cut away; whitecaps grow with the wind.
+Waterfall	Water tumbling over a cliff, split by rocks, with mist at the bottom.
+Rain on a window	Raindrops running down a window pane.
+Rain on a pond	Rain on a pond seen from above: rings spread and cross, and leaves drift on the breeze and bob on the ripples.
+Ink in water	Plumes of ink sinking and curling through water.
+Tilt tank	The wave machine's liquid pulled by real gravity from the board's motion sensor: tilt the panel and it flows.
+Aurora	Curtains of northern lights rippling across the sky.
+Arctic night	A starry sky over a treeline with a faint aurora.
+Night sky	Stars slowly wheeling over a dark landscape, with the odd shooting star.
+Starfield	Flying through space as stars stream past.
+Galaxy	A spiral galaxy slowly turning.
+Orbits	Planets and comets on tilted orbits around a star, with trails.
+Planets	A turning Earth (with city lights at night), Moon, Mars, Jupiter, Saturn, Neptune, the Sun, or a ray-traced black hole.
+Sunset clouds	Sunset clouds drifting across a glowing sky.
+Thunderstorm	Rain and lightning, with flashes flickering inside the clouds.
+Fireworks	Rockets bursting over a city skyline in many shapes.
+Snowfall	Snow falling and settling into a layer.
+Snow globe	A snow globe: shake the panel to stir the snow.
+Christmas tree	A fir tree of drooping branches with twinkling lights that glow on the needles, and snow settling on the branches.
+Falling leaves	Autumn leaves fluttering down into a pile.
+Grass	Grass seen at an angle, blowing in gusts of wind.
+Murmuration	A flock of starlings swirling at dusk, with an optional falcon.
+Hourglass	Sand trickling through an hourglass that turns itself over.
+Sandfall	Sand pouring through the gap in a V-shaped shelf and piling up.
+Sand art	Layers of coloured sand building up in a bottle.
+Sand drawing	A steel ball drawing spirals and rose curves in raked sand, then a rake sweeping it smooth.
+Pendulum wave	A pendulum wave: pendulums of different lengths swinging in and out of step.
+Double pendulum	Chaotic double pendulums that start together and drift apart.
+Newton's cradle	Steel balls knocking each other back and forth.
+Galton board	Beads bouncing down through pegs and piling into a bell curve.
+Bouncing balls	Balls bouncing in a box, circle or spinning polygon.
+Bouncing logo	The bouncing logo of an old DVD player, hoping to hit a corner.
+Dominoes	Patterns of dominoes toppling, seen from above.
+Vortex street	Flow past a cylinder (or a square, diamond, flat plate or triangle) shedding alternating swirls of smoke.
+Wind tunnel	Lines of smoke from a rake flow past an airfoil, a racing car, a ball, a cow or other objects, rolling up into a wake behind them.
+Ripple tank	Water waves through slits, round a mirror and lens, or from rain.
+Chladni plate	Sand gathering on the still lines of a vibrating plate as it steps through its notes.
+Reaction-diffusion	Two chemicals reacting into coral, dividing cells, worms, mazes or spots.
+Slime mould	Thousands of agents laying scent trails that grow into networks of veins.
+Crystal growth	Snowflakes, coral and frost growing outwards.
+Flow field	Streams of particles following an invisible, shifting current.
+Strange attractors	Lorenz, Aizawa, Thomas and other chaotic systems as glowing threads turning in 3D.
+Fractal zoom	Endless dives into the Mandelbrot set, Julia sets, the Burning Ship and more.
+Kaleidoscope	A turning kaleidoscope of mirrored colour.
+Lissajous figures	The looping curves traced by two vibrations at right angles.
+Platonic solids	The five regular solids as tumbling wireframes, or all of them nested.
+Space-filling curves	Hilbert, Moore and Z-order curves filling the screen down to every pixel.
+Voronoi	Drifting points, each owning the region of the screen nearest to it.
+Voronoi growth	Cell centres drop in one by one, each new cell spreading out to claim its share, until the screen is divided up; then it starts again.
+Circle packing	Circles of all sizes popping in wherever they fit, until there is no room left for even the smallest; then it starts again.
+Truchet tiles	Tiles that turn and re-route the paths running across them.
+Digital rain	Green code raining down the screen.
+Game of Life	Conway's Game of Life.
+Cellular automata	Rule 30, 90 and 110, Langton's ant, turmites, Brian's Brain and cyclic spirals.
+Sorting algorithms	Sorting algorithms at work, step by step, as bars or as blocks along a Hilbert curve.
+Maze mouse	A maze is carved, then a mouse hunts for the cheese.
+Maze generator	Mazes built step by step by ten different algorithms, then solved.
+Arcade	Falling blocks, snake and pong, played by the computer.
+Spectrum	Spectrum bars dancing to the music the microphones hear.
+Spectrogram	The sound's spectrum scrolling past over time.
+Oscilloscope	The sound wave itself, as on an oscilloscope, with phosphor afterglow.
+Spectrum ring	Spokes round a disc that swells with the bass, with sparks on the beat.
+Ridge lines	Stacked spectrum lines rolling back like hills.
+VU meters	Left and right meter needles swinging with the sound.
+Beat ripples	Rings spreading across dark water on every beat.
+Spark fountain	Jets of sparks thrown up by the music, bursting on the beat.
+Sound tunnel	Rings shaped by the spectrum flying towards you.
+Pitch trail	The note you sing, hum or whistle drawn on a piano roll, with its name.
+Stereo field	Left against right, as on a studio phase scope.
+Word clock	The time spelled out in words: IT IS TWENTY PAST SEVEN.
+Day and night sky	The sun and moon where they really are now, with twilight colours and stars at night.
+Binary clock	The time in binary digits, binary bars, or as the Berlin clock.
+Timer	A countdown from 1 minute to an hour, or pomodoro work and break periods.
+Weather	The current weather and temperature where you are (needs internet).
+Test pattern	Colour bars and gradients for checking the panel.

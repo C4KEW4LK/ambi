@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ambi Flasher</title>
+<script type="module" src="esp-web-tools/install-button.js"></script>
+<style>
+/* Layout: one narrow column, the install button up top, reference cards below. */
+:root{
+  --bg:#0f0d12; --card:#18151d; --line:#2b2632; --text:#efe9f4; --dim:#968ea3;
+  --lava:#ff6a1a; --lava2:#ffb347; --ok:#5fd38d; --warn:#ffc65a;
+  --display:"Space Grotesk",system-ui,sans-serif; --body:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 var(--body)}
+main{max-width:640px;margin:0 auto;padding-block:36px 56px;padding-left:max(18px,env(safe-area-inset-left,0px));padding-right:max(18px,env(safe-area-inset-right,0px));display:grid;gap:16px}
+.hero{display:grid;gap:14px;padding:26px 22px;border-radius:18px;border:1px solid var(--line);
+  background:radial-gradient(120% 140% at 85% 120%,#ff6a1a33 0,#ff6a1a00 55%),radial-gradient(90% 120% at 0% -20%,#7a2bff2a 0,#7a2bff00 60%),var(--card)}
+h1{font:700 28px/1.1 var(--display);margin:0;letter-spacing:.2px;text-wrap:balance}
+h2{font:600 16px/1.2 var(--display);margin:0 0 10px;letter-spacing:.3px}
+.sub{color:var(--dim);margin:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font:12px/1 var(--mono);color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:6px 9px}
+esp-web-install-button{--esp-tools-button-color:var(--lava);--esp-tools-button-text-color:#1a0a00;--esp-tools-button-border-radius:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+ol,ul{margin:0;padding-left:20px;display:grid;gap:6px}
+code,kbd{font:13px var(--mono);background:#0b0a0e;border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+.warn{border-color:#5a4520;background:#1f1912}
+.warn h2{color:var(--warn)}
+.msg{color:var(--warn);font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:500;font-size:12.5px;letter-spacing:.4px;text-transform:uppercase}
+.pin{font:13px var(--mono);white-space:nowrap}
+.tbl{overflow-x:auto}
+a{color:var(--lava2)}
+@media (prefers-reduced-motion:no-preference){.hero{transition:border-color .3s}.hero:hover{border-color:#4a3a52}}
+</style>
+</head>
+<body>
+<main>
+  <section class="hero">
+    <h1>Ambi flasher</h1>
+    <p class="sub">Installs the Ambi firmware on a Waveshare ESP32-S3-RGB-Matrix board straight from the browser over USB.</p>
+    <div class="chips"><span class="chip">ESP32-S3-N32R16</span><span class="chip">P2 128×64 px panel</span><span class="chip">v1.3.0</span></div>
+    <esp-web-install-button manifest="manifest.json">
+      <span slot="unsupported" class="msg">This browser can't reach USB devices. Open this page in Chrome or Edge on a computer.</span>
+      <span slot="not-allowed" class="msg">USB access needs a secure page: open it from http://localhost or over https.</span>
+    </esp-web-install-button>
+  </section>
+
+  <section class="card">
+    <h2>Flash it</h2>
+    <ol>
+      <li>Plug the driver board into this computer with a USB-C data cable.</li>
+      <li>Press <b>Connect</b>, pick the port (<code>USB JTAG/serial debug unit</code> or <code>ESP32-S3</code>), then <b>Install Ambi</b>.</li>
+      <li>First install: tick <b>Erase device</b>. Updates: leave it unticked to keep your WiFi and effect settings.</li>
+      <li>When it finishes, press the board's RESET button.</li>
+    </ol>
+    <p class="sub" style="margin-top:10px">Stuck on "Preparing installation"? Use the <a href="debug.html">log view flasher</a>, which shows every step.</p>
+    <p class="sub" style="margin-top:10px">No port shows up, or it fails to connect? Hold <kbd>BOOT</kbd>, tap <kbd>RESET</kbd>, release <kbd>BOOT</kbd>, then try again. After flashing in this mode you must press RESET.</p>
+  </section>
+
+  <section class="card">
+    <h2>First run</h2>
+    <ol>
+      <li>Join the WiFi network <code>Ambi</code> (password <code>lavalamp123</code>) and open <code>http://192.168.4.1</code>.</li>
+      <li>Under <b>Setup</b>, enter your home WiFi and press <b>Save and restart</b>. After that, open <code>http://ambi.local</code>.</li>
+      <li>Calibrate the motion sensor in <b>Setup</b> (upright, then flat), then turn on <b>Auto-orient</b>.</li>
+      <li>Panel dark or showing noise? In <b>Setup</b>, change <b>Panel driver chip</b> to FM6126A and restart.</li>
+    </ol>
+  </section>
+
+  <section class="card">
+    <h2>Buttons</h2>
+    <div class="tbl"><table>
+      <tr><th>Button</th><th>Press</th><th>Hold 0.8 s</th></tr>
+      <tr><td>A <span class="pin">IO45</span></td><td>Next effect</td><td>Previous effect</td></tr>
+      <tr><td>B <span class="pin">IO46</span></td><td>Next colours</td><td>Power on / off</td></tr>
+      <tr><td>A + B</td><td colspan="2">Hold 2 s: brightness 25 → 50 → 75 → 100 %</td></tr>
+    </table></div>
+  </section>
+
+  <section class="card warn">
+    <h2>Wiring the buttons</h2>
+    <ul>
+      <li>Use the 4-pin header <b>U8</b>: pin 1 <span class="pin">IO45</span>, pin 2 <span class="pin">IO46</span>, pin 3 <span class="pin">3V3</span>, pin 4 <span class="pin">GND</span>.</li>
+      <li>Wire each button between its IO pin and <b>3V3</b>. The board already has 10 kΩ pull-downs, so a button wired to GND won't work.</li>
+      <li>IO45 and IO46 are boot strapping pins. Don't hold a button while powering on: IO45 held high at power-up stops the board from booting.</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>
