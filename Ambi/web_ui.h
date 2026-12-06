@@ -4,7 +4,7 @@
 
 static const char INDEX_HTML[] PROGMEM = R"HTML(<!doctype html>
 <html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Ambi</title>
 <style>
 :root{--bg:#09090b;--text:#f4f4f5;--dim:#a1a1aa;--faint:#71717a;--surf:rgba(255,255,255,.035);--surf2:rgba(255,255,255,.06);--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);
@@ -79,6 +79,7 @@ input[type=range]:disabled{opacity:.35;cursor:default}
 /* palettes and colour swatches */
 .pals{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;row-gap:28px}
 .palwrap{padding-bottom:30px}
+.pals2{margin-top:38px;padding-top:20px;border-top:1px solid var(--line2)}
 .pal{height:40px;cursor:pointer;position:relative;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1);transition:transform .15s}
 .pal:hover{transform:translateY(-1px)}
 .pal.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px #fff}
@@ -126,24 +127,52 @@ input[type=file]::file-selector-button{background:var(--surf2);color:var(--text)
 #viewWrap{margin-top:12px!important}
 #view{display:block;width:100%;max-height:70vh;object-fit:contain;background:#000;image-rendering:pixelated;box-shadow:0 0 0 1px rgba(255,255,255,.08)}
 #viewNote{font-size:12px;color:var(--faint);margin:10px 2px 0!important}
+#viewNote:empty{display:none}
 #micWarn{background:rgba(251,191,36,.06)}
 @media(hover:none){.tab:hover{background:var(--surf2);color:#d4d4d8}.tab.on:hover{background:var(--acc);color:#fff}.pal:hover{transform:none}.btn:hover{background:var(--surf2)}}
 /* wider screens: the cards in two columns, then three (on a phone: one, in the same order) */
 @media(min-width:900px){
 main{max-width:1100px;padding-top:26px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"h h" "a b" "a c";grid-template-rows:auto auto 1fr;column-gap:16px;align-items:start}
-header{grid-area:h}#colA{grid-area:a}#colB{grid-area:b}#colC{grid-area:c}}
+header{grid-area:h}#colA{grid-area:a}#colB{grid-area:b}#colC{grid-area:c}
+/* each column scrolls only until its last card reaches the bottom of the window, then stays (--st is set by the script) */
+.col{position:sticky;top:var(--st,0px);align-self:start}
+/* the live view stays in sight while the page scrolls (the left column runs the full height) */
+#viewCard{position:sticky;top:0;z-index:5;background:#121214;box-shadow:0 -14px 0 var(--bg)}#view{max-height:55vh}}
 @media(min-width:1400px){
 main{max-width:1660px;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr);grid-template-areas:"h h h" "a b c";grid-template-rows:auto 1fr}}
+/* the live view's effect name (phones only) */
+.vctl{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:1;min-width:0}
+.vname{display:none;background:none;border:none;padding:0;color:var(--text);font:650 16px/1.2 var(--font);letter-spacing:-.01em;cursor:pointer;text-align:left;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* phones: one section at a time, picked from the bar at the bottom; the live view stays at the top */
+#tabbar{display:none}
+@media(max-width:899px){
+main{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+.col{display:contents}
+.card[data-tab]{display:none}
+main[data-tab=fx] .card[data-tab=fx],main[data-tab=adj] .card[data-tab=adj],main[data-tab=clock] .card[data-tab=clock],main[data-tab=panel] .card[data-tab=panel]{display:block}
+#viewCard{position:sticky;top:0;z-index:10;margin:0 -14px 14px;padding:10px 14px;background:#121214;border-width:0 0 1px}
+#viewWrap{margin-top:10px!important}
+#view{max-height:34vh}
+#viewNote{margin-top:6px!important}
+.vname{display:block}
+main:not([data-tab=adj]) .vname::after{content:"  \203A";color:var(--faint)}
+.vctl{flex:none}.vlong{display:none}
+#curName{display:none}#adjCard>.row:first-child{justify-content:flex-end}
+#tabbar{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:0;right:0;bottom:0;z-index:20;background:rgba(9,9,11,.94);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-top:1px solid var(--line2);padding-bottom:env(safe-area-inset-bottom)}
+#tabbar button{background:none;border:none;border-top:2px solid transparent;margin-top:-1px;color:var(--faint);font:600 12px/1 var(--font);padding:9px 2px 11px;display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#tabbar button.on{color:var(--text);border-top-color:var(--acc)}
+#tabbar svg{display:block}}
 </style></head><body><main>
 <header><div><h1><span class="mark" aria-hidden="true"></span><span class="word">Ambi</span><span id="fwTop"></span></h1><div class="sub" id="size"></div></div>
 <button class="sw" id="power" aria-label="Power"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M6.2 4.9a7 7 0 1 0 7.6 0"/><path d="M10 2v8"/></svg></button></header>
 <div class="col" id="colA">
 <div class="card" id="viewCard">
-  <div class="row"><label style="margin:0">Live view (what the panel shows)</label><button class="sw" id="liveOn" aria-label="Live view"></button></div>
-  <div id="viewWrap" style="margin-top:12px"><canvas id="view" width="768" height="384"></canvas><div class="note" id="viewNote" style="min-height:1.4em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">&nbsp;</div></div>
+  <div class="row"><button class="vname" id="viewName" title="This effect's settings"></button>
+  <div class="vctl"><label style="margin:0;display:block">Live view<span class="vlong"> (what the panel shows)</span></label><button class="sw" id="liveOn" aria-label="Live view"></button></div></div>
+  <div id="viewWrap" style="margin-top:12px"><canvas id="view" width="768" height="384"></canvas><div class="note" id="viewNote" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div></div>
 </div>
 
-<div class="card" id="favCard">
+<div class="card" id="favCard" data-tab="fx">
   <div class="row"><h1 style="font-size:16px">Favourites</h1>
   <div class="row" style="gap:10px"><span class="sub">Cycle through</span><button class="sw" id="cycleOn" aria-label="Cycle through favourites"></button></div></div>
   <div class="note" id="favEmpty">No favourites yet. Pick an effect below and press <b>&#9734; Add to favourites</b>.</div>
@@ -154,11 +183,11 @@ main{max-width:1660px;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minma
   <details id="favTimesWrap" style="margin-top:12px"><summary>Time on each favourite</summary><div id="favTimes"></div></details>
 </div>
 
-<div class="card" id="groups"></div>
+<div class="card" id="groups" data-tab="fx"></div>
 
 </div>
 <div class="col" id="colB">
-<div class="card">
+<div class="card" id="adjCard" data-tab="adj">
   <div class="row" style="margin-bottom:14px;gap:8px"><b id="curName" style="font-size:16px"></b>
   <div class="row" style="gap:8px"><select id="favSel" aria-label="Time when cycling" style="width:auto;padding:7px 8px;font-size:14px"></select>
   <button class="btn" id="favBtn" style="margin:0"></button></div></div>
@@ -190,7 +219,7 @@ main{max-width:1660px;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minma
   </div>
   <div id="colourWrap">
   <label>Colours <b id="palName"></b></label>
-  <div class="palwrap"><div class="pals" id="pals"></div></div>
+  <div class="palwrap"><div class="pals" id="pals"></div><div class="pals pals2" id="pals2"></div></div>
   <div id="custWrap">
   <div class="cust">
     <button class="sw3" id="cs0"></button><button class="sw3" id="cs1"></button><button class="sw3" id="cs2"></button><button class="sw3" id="cs3"></button>
@@ -225,7 +254,7 @@ main{max-width:1660px;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minma
 
 </div>
 <div class="col" id="colC">
-<div class="card">
+<div class="card" data-tab="panel">
   <label>Brightness <b id="brightV"></b></label>
   <input type="range" id="brightness" min="1" max="100">
   <label>Power supply <b id="powerNow"></b></label>
@@ -247,7 +276,7 @@ main{max-width:1660px;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minma
   <div class="note">The WiFi button shows how to reach this page (hold 3 s: WiFi on or off). The brightness button steps 25, 50, 75, 100 % (hold: panel on or off).</div>
 </div>
 
-<div class="card">
+<div class="card" data-tab="clock">
   <div class="row"><label style="margin:0">Clock</label><button class="sw" id="clockOn" aria-label="Clock"></button></div>
   <div id="clockOpts">
   <label>Position</label>
@@ -281,7 +310,7 @@ main{max-width:1660px;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minma
   </div>
 </div>
 
-<div class="card"><details><summary>Setup: WiFi, motion sensor, colours, panel</summary>
+<div class="card" data-tab="panel"><details><summary>Setup: WiFi, motion sensor, colours, panel</summary>
   <div class="note">Firmware version <b id="fwVer" style="color:var(--text)"></b></div>
   <div class="note" id="status"></div>
 
@@ -359,6 +388,12 @@ main{max-width:1660px;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minma
 </details></div>
 </div>
 </main>
+<nav id="tabbar">
+<button data-t="fx"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2.5" y="2.5" width="6" height="6"/><rect x="11.5" y="2.5" width="6" height="6"/><rect x="2.5" y="11.5" width="6" height="6"/><rect x="11.5" y="11.5" width="6" height="6"/></svg>Effects</button>
+<button data-t="adj"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 5h16M2 10h16M2 15h16"/><rect x="5" y="3" width="3" height="4" fill="currentColor"/><rect x="12" y="8" width="3" height="4" fill="currentColor"/><rect x="7" y="13" width="3" height="4" fill="currentColor"/></svg>Adjust</button>
+<button data-t="clock"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="7.5"/><path d="M10 5.5V10l3 2"/></svg>Clock</button>
+<button data-t="panel"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="4.5" width="16" height="11"/><path d="M6 18.5h8"/></svg>Panel</button>
+</nav>
 <script src="/modes.js"></script>
 <script>
 // MODES (each effect's settings card, by effect slot) and GROUPS (the rows of tabs) come from /modes.js,
@@ -441,19 +476,19 @@ function render(){
  $('power').classList.toggle('on',S.on);
  tabBtns.forEach((b,i)=>{b.classList.toggle('on',i==m);b.classList.toggle('fav',!!S.fav[i])});
  renderFavs();
- $('pals').innerHTML='';
+ $('pals').innerHTML='';$('pals2').innerHTML='';
  M.pals.forEach((p,i)=>{const d=document.createElement('div');d.className='pal'+(i==S.palette[m]?' on':'');
   d.style.background=`linear-gradient(135deg,${p[1]},${p[2]})`;d.innerHTML=`<span>${p[0]}</span>`;
   d.onclick=()=>send({palette:i});$('pals').appendChild(d)});
  const cc=S.custom[m],hx=k=>'#'+cc.substr(k*6,6),NP=M.pals.length,isC=S.palette[m]==NP;
  {const d=document.createElement('div');d.className='pal'+(isC?' on':'');
   d.style.background=`linear-gradient(135deg,#000,${hx(0)} 15%,${hx(1)} 55%,${hx(2)})`;d.innerHTML='<span>Custom</span>';
-  d.onclick=()=>send({palette:NP});$('pals').appendChild(d)}
+  d.onclick=()=>send({palette:NP});$('pals2').appendChild(d)}
  {const extra=[['Rainbow','linear-gradient(90deg,#f33,#fc3,#3d6,#3cf,#66f,#f3c)'],
-   ['Cycle','linear-gradient(90deg,'+M.pals.map(p=>p[2]).join(',')+')']];
+   ['Cycle palettes','linear-gradient(90deg,'+M.pals.map(p=>p[2]).join(',')+')']];
   extra.forEach(([nm,bg],k)=>{const d=document.createElement('div');d.className='pal'+(S.palette[m]==NP+1+k?' on':'');
-   d.style.background=bg;d.innerHTML=`<span>${nm}</span>`;d.onclick=()=>send({palette:NP+1+k});$('pals').appendChild(d)})}
- $('palName').textContent=isC?'Custom':S.palette[m]==NP+1?'Rainbow (hues slowly turning)':S.palette[m]==NP+2?'Cycle (each palette in turn)':M.pals[S.palette[m]][0];
+   d.style.background=bg;d.innerHTML=`<span>${nm}</span>`;d.onclick=()=>send({palette:NP+1+k});$('pals2').appendChild(d)})}
+ $('palName').textContent=isC?'Custom':S.palette[m]==NP+1?'Rainbow (hues slowly turning)':S.palette[m]==NP+2?'Cycle palettes (each in turn)':M.pals[S.palette[m]][0];
  $('custWrap').style.display=isC?'':'none';
  $('fromWrap').style.display=isC?'':'none';
  if(isC){const fb=$('fromBtns');fb.innerHTML='';M.pals.forEach((pp,i)=>{const b=document.createElement('button');b.className='btn';b.style.marginTop='0';
@@ -563,7 +598,7 @@ function renderFavs(){
  const m=S.mode,F=S.fav,order=[].concat(...GROUPS.map(g=>g[2])).map(n=>MODES.findIndex(M=>M.name==n)).filter(i=>i>=0);
  MODES.forEach((M,i)=>{if(!order.includes(i))order.push(i)});
  const favs=order.filter(i=>F[i]);
- $('curName').textContent=MODES[m].name;
+ $('curName').textContent=MODES[m].name;$('viewName').textContent=MODES[m].name;
  $('favBtn').textContent=F[m]?'\u2605 Favourite':'\u2606 Add to favourites';$('favBtn').classList.toggle('on',!!F[m]);
  $('favSel').style.display=F[m]?'':'none';favSelect($('favSel'),F[m]);
  $('favEmpty').style.display=favs.length?'none':'';
@@ -588,9 +623,11 @@ $('favBtn').onclick=()=>send({fav:S.mode,favTime:S.fav[S.mode]?0:FAV_DEFAULT});
 $('favSel').onchange=()=>send({fav:S.mode,favTime:$('favSel').value});
 $('cycleOn').onclick=()=>send({cycle:S.cycle.on?0:1});
 $('shuffle').onclick=()=>send({shuffle:S.cycle.shuffle?0:1});
+// Setup open and on screen (on a phone it can be open on a section that is not showing)
+const setupOpen=()=>[...document.querySelectorAll('details[open]:not(#favTimesWrap)')].some(d=>d.offsetParent);
 // while cycling, the panel changes effect by itself: count down here, and check in every 5 s
 setInterval(()=>{if(S&&S.cycle.on)$('cycleNote').textContent=cycleText()},1000);
-setInterval(()=>{if(S&&(S.cycle.on||S.sub[S.mode])&&!document.hidden&&!document.querySelector('details[open]:not(#favTimesWrap)'))fetch('/api/state').then(r=>r.json()).then(s=>{S=s;render()}).catch(()=>{})},5000);
+setInterval(()=>{if(S&&(S.cycle.on||S.sub[S.mode])&&!document.hidden&&!setupOpen())fetch('/api/state').then(r=>r.json()).then(s=>{S=s;render()}).catch(()=>{})},5000);
 
 // clock position: a 3 x 3 grid of the panel (firmware numbers: 0 centre, 1 top, 2 bottom, 3 top left,
 // 4 top right, 5 left, 6 right, 7 bottom left, 8 bottom right)
@@ -689,7 +726,7 @@ $('mic').onclick=()=>send({mic:S.mic&&S.mic.on?0:1});
 $('micWarnB').onclick=()=>send({mic:1});
 $('autoRotate').onclick=()=>send({autoRotate:S.imu.auto?0:1});
 $('ioff').onchange=e=>fetch('/api/imu?offset='+e.target.value).then(r=>r.json()).then(s=>{S=s;render()});
-setInterval(()=>{if(document.querySelector('details[open]:not(#favTimesWrap)'))fetch('/api/state').then(r=>r.json()).then(s=>{S=s;render()}).catch(()=>{})},1000);
+setInterval(()=>{if(setupOpen())fetch('/api/state').then(r=>r.json()).then(s=>{S=s;render()}).catch(()=>{})},1000);
 $('ssid').oninput=()=>$('ssid').dataset.touched=1;
 // WiFi scan: start, poll until done, list strongest first
 function bars(r){return r>-55?'▂▄▆█':r>-67?'▂▄▆ ':r>-78?'▂▄  ':'▂   '}
@@ -726,9 +763,9 @@ send({epoch:Math.floor(Date.now()/1000)});
 (()=>{
   const cv=$('view'),ctx=cv.getContext('2d'),src=document.createElement('canvas'),sctx=src.getContext('2d');
   let on=localStorage.getItem('live')!=null?localStorage.getItem('live')==='1':innerWidth>=900;  // default: on for wide screens
-  let rate='',lastNote='';
+  let lastNote='';
   const note=t=>{if(t!==lastNote){lastNote=t;$('viewNote').textContent=t}};  // only when it changes: no flicker
-  let running=false,shown=0,t0=performance.now(),mask=null,maskK=0,img=null;
+  let running=false,mask=null,img=null;
   const K=6;  // canvas pixels per LED
   function dots(){  // black with a round hole for each LED
     const m=document.createElement('canvas');m.width=m.height=K;const c=m.getContext('2d');
@@ -750,7 +787,6 @@ send({epoch:Math.floor(Date.now()/1000)});
     ctx.globalCompositeOperation='lighter';ctx.globalAlpha=0.22;ctx.imageSmoothingEnabled=true;  // a soft glow round the LEDs
     ctx.drawImage(src,0,0,w*K,h*K);
     ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
-    shown++;
   }
   async function loop(){
     if(running)return;running=true;
@@ -758,10 +794,9 @@ send({epoch:Math.floor(Date.now()/1000)});
       const t=performance.now();
       try{
         const r=await fetch('/api/frame',{cache:'no-store'});
-        if(r.status===200){draw(await r.arrayBuffer());if(!rate)note('Live')}
-        else{rate='';note(S&&!S.on?'The panel is off.':'Waiting for a frame...')}
-      }catch(e){rate='';note('Not connected.')}
-      if(performance.now()-t0>2000){if(shown){rate=(shown*1000/(performance.now()-t0)).toFixed(0);note('Live, '+rate+' frames a second here (the panel itself runs faster)')}shown=0;t0=performance.now()}
+        if(r.status===200){draw(await r.arrayBuffer());note('')}
+        else{note(S&&!S.on?'The panel is off.':'Waiting for a frame...')}
+      }catch(e){note('Not connected.')}
       await new Promise(res=>setTimeout(res,Math.max(30,110-(performance.now()-t))));  // up to about 9 a second
     }
     running=false;
@@ -770,6 +805,26 @@ send({epoch:Math.floor(Date.now()/1000)});
   $('liveOn').onclick=()=>{on=!on;localStorage.setItem('live',on?'1':'0');show()};
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)show()});
   show();
+})();
+// ---- Phones: the bar at the bottom shows one section at a time (each keeps its own scroll position)
+(()=>{const T=['fx','adj','clock','panel'],pos={},main=document.querySelector('main');
+  let cur=localStorage.getItem('tab');if(!T.includes(cur))cur='fx';
+  const set=t=>{cur=t;main.dataset.tab=t;localStorage.setItem('tab',t);
+    document.querySelectorAll('#tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.t==t))};
+  const go=t=>{if(t==cur){scrollTo(0,0);return}pos[cur]=scrollY;set(t);scrollTo(0,pos[t]||0)};
+  document.querySelectorAll('#tabbar button').forEach(b=>b.onclick=()=>go(b.dataset.t));
+  $('viewName').onclick=()=>go('adj');
+  set(cur);
+})();
+// ---- Wide screens: pin each column so its bottom stops at the bottom of the window. With two columns,
+// the right one is the effect card with the panel cards under it, so those two move as one.
+(()=>{const A=$('colA'),B=$('colB'),C=$('colC');
+  const fit=()=>{if(innerWidth<900)return;const vh=innerHeight-parseFloat(getComputedStyle(document.querySelector('main')).paddingBottom),three=innerWidth>=1400,
+    hA=A.offsetHeight,hB=B.offsetHeight,hC=C.offsetHeight,top=h=>Math.min(0,vh-h);
+    A.style.setProperty('--st',top(hA)+'px');
+    if(three){B.style.setProperty('--st',top(hB)+'px');C.style.setProperty('--st',top(hC)+'px')}
+    else{const t=top(hB+hC);B.style.setProperty('--st',t+'px');C.style.setProperty('--st',(t+hB)+'px')}};
+  const ro=new ResizeObserver(fit);[A,B,C].forEach(c=>ro.observe(c));addEventListener('resize',fit);fit();
 })();
 // ---- Look: gradient fill on the sliders up to their value
 const fillRange=el=>{const lo=+el.min||0,hi=el.max===''?100:+el.max,v=+el.value;el.style.setProperty('--p',(hi>lo?(v-lo)/(hi-lo)*100:0)+'%')};
