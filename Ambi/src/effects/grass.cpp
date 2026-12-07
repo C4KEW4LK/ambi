@@ -8,7 +8,7 @@ namespace fx {
 // A field of grass filling the panel, blowing in the wind: gusts sweep across it as visible waves
 // (bent blades catch the light). Amount = grass density, amount2 = wind, flag = flowers.
 // Up to 2,600 blades a frame: each is two soft lines drawn with integer blending straight into the
-// frame (one sample per pixel of length, shared between the two pixels it falls across). What doesn't
+// frame (one sample per pixel of length, shared among the four pixels round it). What doesn't
 // change between frames is worked out when the field is built; no divides or library floors per blade
 // (both are slow on the ESP32).
 class Grass : public Effect {
@@ -82,31 +82,32 @@ class Grass : public Effect {
     o.g = (uint8_t)(o.g + (((g - o.g) * a) >> 8));
     o.b = (uint8_t)(o.b + (((b - o.b) * a) >> 8));
   }
-  // a soft line: one sample per pixel along its longer axis, split across the two nearest pixels
-  // on the other (pixel centres at +0.5). Fixed point (16.16) inside; a = 0..256. first = 1 leaves out
-  // the starting point (already drawn as the end of the line before).
+  // a soft line: one sample per pixel of length, each shared among the four pixels round it by how
+  // near their centres it falls (pixel centres at +0.5), so the line is smooth across and along, ends
+  // included, and glides as it moves. Fixed point (16.16) inside; a = 0..256. first = 1 leaves out the
+  // starting point (already drawn as the end of the line before).
   static void line(RGB* out, int W, int H, float x0, float y0, float x1, float y1, int r, int g, int b, int a, int first) {
+    // nearer blades are tinted brighter, which can take a channel past 255: the 8-bit blend would
+    // wrap that round to a dark, wrongly coloured pixel
+    if (r > 255) r = 255;
+    if (g > 255) g = 255;
+    if (b > 255) b = 255;
     static float rec[64];
     if (rec[1] == 0.f) for (int i = 1; i < 64; i++) rec[i] = 1.f / i;
     const float dx = x1 - x0, dy = y1 - y0, adx = fabsf(dx), ady = fabsf(dy);
     int n = (int)(adx > ady ? adx : ady) + 1;  // steps of at most a pixel
     if (n > 63) n = 63;
-    const bool steep = ady >= adx;
-    int X = (int)((x0 - (steep ? 0.5f : 0.f)) * 65536.f), Y = (int)((y0 - (steep ? 0.f : 0.5f)) * 65536.f);
+    int X = (int)((x0 - 0.5f) * 65536.f), Y = (int)((y0 - 0.5f) * 65536.f);
     const int SX = (int)(dx * rec[n] * 65536.f), SY = (int)(dy * rec[n] * 65536.f);
     X += SX * first; Y += SY * first;
-    if (steep)
-      for (int i = first; i <= n; i++, X += SX, Y += SY) {
-        const int xi = X >> 16, yi = Y >> 16, f = (X >> 8) & 255;
-        px(out, W, H, xi, yi, r, g, b, (a * (256 - f)) >> 8);
-        px(out, W, H, xi + 1, yi, r, g, b, (a * f) >> 8);
-      }
-    else
-      for (int i = first; i <= n; i++, X += SX, Y += SY) {
-        const int xi = X >> 16, yi = Y >> 16, f = (Y >> 8) & 255;
-        px(out, W, H, xi, yi, r, g, b, (a * (256 - f)) >> 8);
-        px(out, W, H, xi, yi + 1, r, g, b, (a * f) >> 8);
-      }
+    for (int i = first; i <= n; i++, X += SX, Y += SY) {
+      const int xi = X >> 16, yi = Y >> 16, fx = (X >> 8) & 255, fy = (Y >> 8) & 255;
+      const int top = (a * (256 - fy)) >> 8, bot = (a * fy) >> 8;
+      px(out, W, H, xi, yi, r, g, b, (top * (256 - fx)) >> 8);
+      px(out, W, H, xi + 1, yi, r, g, b, (top * fx) >> 8);
+      px(out, W, H, xi, yi + 1, r, g, b, (bot * (256 - fx)) >> 8);
+      px(out, W, H, xi + 1, yi + 1, r, g, b, (bot * fx) >> 8);
+    }
   }
   // the noise's lattice values (hash2's, with a multiply instead of a slow divide)
   static inline float lattice(int x, int y) {
