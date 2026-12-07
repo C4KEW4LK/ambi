@@ -9,7 +9,9 @@ namespace fx {
 // (shown as they wander), Aldous-Broder's aimless walker, the binary tree's and sidewinder's
 // row-by-row sweep, hunt-and-kill's scans, recursive division's walls splitting open space, the
 // growing tree. When a maze is done its solution is traced, then the next begins. Amount =
-// algorithm, amount2 = path width, flag = show the algorithm's name.
+// algorithm, amount2 = path width, flag = show the algorithm's name, flag2 = solve it step by step
+// (a depth-first search from the top-left corner, trying down and right first, backing out of dead
+// ends, its head gliding a pixel at a time) instead of tracing the solution.
 class MazeGen : public Effect {
   enum { BACKTRACK, PRIM, KRUSKAL, WILSON, ALDOUS, BINTREE, SIDEWINDER, HUNTKILL, DIVISION, GROWING, NALG };
   static const int MAXC = 1400;
@@ -23,7 +25,8 @@ class MazeGen : public Effect {
   int scanC = 0;         // the cell it is looking at
   bool rowOpen = false;  // this row has a cell not yet in the maze
   bool walking = false;
-  int phase = 0;  // 0 building, 1 pause, 2 tracing the solution, 3 showing it, 4 fading
+  bool stepped = false;  // this maze was solved step by step: its path stays drawn as solid cells
+  int phase = 0;  // 0 building, 1 pause, 2 tracing the solution, 3 showing it, 4 fading, 5 solving it step by step
   float pt = 0, budget = 0;
   struct Pal { Col bg, wall, c0, c1, c2, hi, path; bool rainbow; };
   static const Pal& pal(int i) {
@@ -68,7 +71,7 @@ class MazeGen : public Effect {
   int find(int a) { while (par[a] != a) { par[a] = par[par[a]]; a = par[a]; } return a; }
   void begin(int a) {
     alg = a; phase = 0; pt = 0; budget = 0; carved = 0; counter = 0; nstk = nlst = nedge = npath = 0;
-    walking = false; cur = -1; idx = 0; runStart = 0; huntRow = 0; hunting = false; scanC = 0; rowOpen = false;
+    walking = false; stepped = false; cur = -1; idx = 0; runStart = 0; huntRow = 0; hunting = false; scanC = 0; rowOpen = false;
     for (int i = 0; i < total; i++) { wall[i] = 15; order[i] = 0; mark[i] = 0; dir[i] = 0; }
     const int start = (int)(rng.f() * total) % total;
     switch (alg) {
@@ -262,6 +265,35 @@ class MazeGen : public Effect {
     if (par[total - 1] == 0xFFFF) return;
     for (int c = total - 1; npath < MAXC; c = par[c]) { path[npath++] = (int16_t)c; if (!c) break; }
   }
+  // solving step by step: the search's path so far is the stack; mark 1 = on it or tried, 2 = a dead end
+  // the head glides a pixel at a time: adv = how far (0..pitch px) the line has got from the cell
+  // before the head into the head's cell; backing = sliding back out of a dead end
+  int adv = 0;
+  bool backing = false;
+  void solveBegin() {
+    for (int i = 0; i < total; i++) mark[i] = 0;
+    nstk = 0; stk[nstk++] = 0; mark[0] = 1; cur = -1; budget = 0; adv = pitch; backing = false;
+  }
+  bool solveStep() {  // one pixel of movement; true once at the exit
+    if (!nstk) return true;
+    if (backing) {
+      if (--adv > 0) return false;
+      mark[stk[--nstk]] = 2;  // out of the dead end: the line now ends at the cell before
+      adv = pitch; backing = false;
+      return false;
+    }
+    if (adv < pitch) { adv++; return false; }
+    const int c = stk[nstk - 1];
+    if (c == total - 1) return true;
+    static const int TRY[4] = {2, 1, 3, 0};  // down, right, left, up: towards the exit first
+    for (int k = 0; k < 4; k++) {
+      const int d = TRY[k], n = nb(c, d);
+      if (n >= 0 && !(wall[c] & (1 << d)) && !mark[n]) { mark[n] = 1; stk[nstk++] = (int16_t)n; adv = 1; return false; }
+    }
+    if (nstk > 1) { backing = true; --adv; }  // a dead end: slide back out
+    else nstk = 0;
+    return false;
+  }
   void layout(int sel) {
     static const int PITCH[5] = {3, 4, 5, 6, 8};
     pitch = PITCH[sel < 0 ? 0 : (sel > 4 ? 4 : sel)];
@@ -287,7 +319,7 @@ class MazeGen : public Effect {
     }
     alg = (int)(rng.f() * NALG) % NALG;
   }
-  bool atBreak() const override { return phase >= 3; }  // built and solved
+  bool atBreak() const override { return phase == 3 || phase == 4; }  // built and solved
   int customBase() const override { return 1; }  // custom colours recolour the Blueprint palette (dark to bright)
   void step(float dt, const Params& p) override {
     T += dt;
@@ -310,7 +342,22 @@ class MazeGen : public Effect {
         if (u < 0) { phase = 1; pt = 0; cur = -1; break; }
         budget -= u;
       }
-    } else if (phase == 1 && pt > 1.5f) { solve(); phase = 2; pt = 0; }
+    } else if (phase == 1 && pt > 1.5f) {
+      if (p.flag2) { solveBegin(); phase = 5; pt = 0; }
+      else { solve(); phase = 2; pt = 0; }
+    } else if (phase == 5) {  // the same pace as the build, a move per cell
+      budget += dt * total / 15.f;
+      if (budget > total) budget = total;
+      bool done = false;
+      const float perPx = 1.f / pitch;  // a cell's move is pitch pixels
+      for (int guard = 0; budget > 0 && guard < 60000 && !done; guard++) { done = solveStep(); budget -= perPx; }
+      if (done) {  // the path found becomes the solution, shown as usual
+        npath = 0;
+        for (int i = nstk - 1; i >= 0 && npath < MAXC; i--) path[npath++] = stk[i];
+        for (int i = 0; i < total; i++) if (mark[i] == 2) mark[i] = 0;  // the path (mark 1) stays
+        stepped = true; cur = -1; phase = 3; pt = 0;
+      }
+    }
     else if (phase == 2 && pt > 2.5f) { phase = 3; pt = 0; }
     else if (phase == 3 && pt > 4.f) { phase = 4; pt = 0; }
     else if (phase == 4 && pt > 1.f) begin(pickAlg());
@@ -332,10 +379,14 @@ class MazeGen : public Effect {
     for (int y = oy; y <= oy + ch * pitch && y < H; y++)
       for (int x = ox; x <= ox + cw * pitch && x < W; x++) out[y * W + x] = toRGB(P.wall);
     const int in = pitch - 1;
+    // solving, and the solution: the maze dimmed (dead ends the step-by-step solver backed out of more),
+    // the path a white line, drawn below
+    const bool solid = phase >= 2;
     for (int c = 0; c < total; c++) {
       const int cx = ox + 1 + (c % cw) * pitch, cy = oy + 1 + (c / cw) * pitch;
       Col col = cellCol(c);
-      if (mark[c]) col = mix(col, P.hi, 0.6f);
+      if (solid) col = mul(col, mark[c] == 2 ? 0.18f : 0.5f);  // the maze dimmed under the line; dead ends more
+      else if (mark[c]) col = mix(col, P.hi, 0.6f);
       if (c == cur) col = {255, 255, 255};
       const RGB rc = toRGB(mul(col, fade));
       for (int yy = 0; yy < in; yy++) for (int xx = 0; xx < in; xx++) out[(cy + yy) * W + cx + xx] = rc;
@@ -343,18 +394,20 @@ class MazeGen : public Effect {
       const int e = nb(c, 1), s = nb(c, 2);
       if (e >= 0 && !(wall[c] & 2)) {
         Col pc = order[e] > order[c] ? cellCol(e) : col;
+        if (solid) pc = order[e] > order[c] ? mul(pc, mark[c] == 2 || mark[e] == 2 ? 0.18f : 0.5f) : col;
         if (c == cur || e == cur) pc = {255, 255, 255};
         const RGB rp = toRGB(mul(pc, fade));
         for (int yy = 0; yy < in; yy++) out[(cy + yy) * W + cx + in] = rp;
       }
       if (s >= 0 && !(wall[c] & 4)) {
         Col pc = order[s] > order[c] ? cellCol(s) : col;
+        if (solid) pc = order[s] > order[c] ? mul(pc, mark[c] == 2 || mark[s] == 2 ? 0.18f : 0.5f) : col;
         if (c == cur || s == cur) pc = {255, 255, 255};
         const RGB rp = toRGB(mul(pc, fade));
         for (int xx = 0; xx < in; xx++) out[(cy + in) * W + cx + xx] = rp;
       }
       // Wilson's walk in progress: join each step to the next so it reads as a trail
-      if (mark[c] && alg == WILSON && c != cur) {
+      if (phase == 0 && mark[c] && alg == WILSON && c != cur) {
         const int d = dir[c], n = nb(c, d);
         if (n >= 0) {
           const RGB rw = toRGB(mul(mix(P.bg, P.hi, 0.6f), fade));
@@ -367,13 +420,32 @@ class MazeGen : public Effect {
       if (e >= 0 && s >= 0 && !(wall[c] & 2) && !(wall[c] & 4) && !(wall[e] & 4) && !(wall[s] & 2))
         out[(cy + in) * W + cx + in] = rc;
     }
-    // the solution, traced from the start
-    if (phase >= 2 && npath > 1) {
-      const int show = phase == 2 ? (int)(npath * clampf(pt / 2.5f, 0.f, 1.f)) : npath;
-      for (int i = npath - 1; i > npath - 1 - show && i > 0; i--) {
-        float x0 = ox + (path[i] % cw) * pitch + pitch * 0.5f, y0 = oy + (path[i] / cw) * pitch + pitch * 0.5f;
-        float x1 = ox + (path[i - 1] % cw) * pitch + pitch * 0.5f, y1 = oy + (path[i - 1] / cw) * pitch + pitch * 0.5f;
-        blendLine(out, W, H, x0, y0, x1, y1, P.path, 0.95f * fade);
+    // the path: a solid white line along the middle of its cells, in whole pixels so it is at full
+    // brightness, growing a pixel at a time. Step by step: start to the head. Otherwise the solution
+    // (path[] runs exit to start), traced out from the start
+    if (solid) {
+      const int lw = in < 4 ? 1 : (in % 2 == 0 ? 2 : 3), lo = (in - lw) / 2;
+      const RGB wc = toRGB(mul({255, 255, 255}, fade));
+      auto dot = [&](int x, int y) {
+        for (int yy = y; yy < y + lw; yy++)
+          for (int xx = x; xx < x + lw; xx++)
+            if ((unsigned)xx < (unsigned)W && (unsigned)yy < (unsigned)H) out[yy * W + xx] = wc;
+      };
+      // from cell a's middle towards neighbour b, len pixels
+      auto seg = [&](int a, int b, int len) {
+        const int ax = ox + 1 + (a % cw) * pitch + lo, ay = oy + 1 + (a / cw) * pitch + lo;
+        const int dx = (b % cw) - (a % cw), dy = (b / cw) - (a / cw);
+        for (int k = 0; k <= len; k++) dot(ax + dx * k, ay + dy * k);
+      };
+      if (phase == 5) {
+        if (nstk) seg(stk[0], stk[0], 0);
+        for (int i = 0; i + 1 < nstk; i++) seg(stk[i], stk[i + 1], i + 2 == nstk ? adv : pitch);
+      } else if (npath > 0) {
+        // pixels of line to show: all of it, or (tracing) a share growing over 2.5 s
+        const int full = (npath - 1) * pitch;
+        int show = phase == 2 ? (int)(full * clampf(pt / 2.5f, 0.f, 1.f)) : full;
+        seg(path[npath - 1], path[npath - 1], 0);
+        for (int i = npath - 1; i > 0 && show > 0; i--) { seg(path[i], path[i - 1], show < pitch ? show : pitch); show -= pitch; }
       }
     }
     if (p.flag) {  // the algorithm's name, on a dark strip
@@ -391,4 +463,4 @@ FX_REGISTER(mazegen, fx::effect<fx::MazeGen>("mazegen", "Maze generator")
     .group("computers", 60)
     .amount(44)
     .cycleChoices(30)
-    .card(R"card(tog2:'Show the name',cl:['Background','Older cells','Newer cells'],amt:'Algorithm',amtOpts:['Recursive backtracker',"Prim's","Kruskal's","Wilson's",'Aldous-Broder','Binary tree','Sidewinder','Hunt and kill','Recursive division','Growing tree'],amt2:'Path width',amt2Opts:['2 px','3 px','4 px','5 px','7 px'],pals:[['Rainbow','#ff3c3c','#3cc8ff'],['Blueprint','#1e46be','#dcf0ff'],['Ember','#ff7800','#ffe68c'],['Moss','#5ac83c','#dcffaa'],['Violet','#aa46ff','#ffc8ff'],['Ocean','#1ec8d2','#c8fffa'],['Rose','#ff5a8c','#ffdce6'],['Mono','#96969f','#fafaff']])card"));
+    .card(R"card(tog2:'Show the name',tog3:'Solve it step by step',cl:['Background','Older cells','Newer cells'],amt:'Algorithm',amtOpts:['Recursive backtracker',"Prim's","Kruskal's","Wilson's",'Aldous-Broder','Binary tree','Sidewinder','Hunt and kill','Recursive division','Growing tree'],amt2:'Path width',amt2Opts:['2 px','3 px','4 px','5 px','7 px'],pals:[['Rainbow','#ff3c3c','#3cc8ff'],['Blueprint','#1e46be','#dcf0ff'],['Ember','#ff7800','#ffe68c'],['Moss','#5ac83c','#dcffaa'],['Violet','#aa46ff','#ffc8ff'],['Ocean','#1ec8d2','#c8fffa'],['Rose','#ff5a8c','#ffdce6'],['Mono','#96969f','#fafaff']])card"));
