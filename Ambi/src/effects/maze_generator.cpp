@@ -19,6 +19,9 @@ class MazeGen : public Effect {
   int cw = 0, ch = 0, pitch = 4, ox = 0, oy = 0, total = 0;
   int alg = 0, chosen = -2, sizeSel = -1, carved = 0, nstk = 0, nlst = 0, nedge = 0, npath = 0;
   int cur = -1, walkStart = -1, idx = 0, runStart = 0, huntRow = 0, counter = 0;
+  bool hunting = false;  // hunt and kill: scanning for a new start (the highlight sweeps the rows)
+  int scanC = 0;         // the cell it is looking at
+  bool rowOpen = false;  // this row has a cell not yet in the maze
   bool walking = false;
   int phase = 0;  // 0 building, 1 pause, 2 tracing the solution, 3 showing it, 4 fading
   float pt = 0, budget = 0;
@@ -65,7 +68,7 @@ class MazeGen : public Effect {
   int find(int a) { while (par[a] != a) { par[a] = par[par[a]]; a = par[a]; } return a; }
   void begin(int a) {
     alg = a; phase = 0; pt = 0; budget = 0; carved = 0; counter = 0; nstk = nlst = nedge = npath = 0;
-    walking = false; cur = -1; idx = 0; runStart = 0; huntRow = 0;
+    walking = false; cur = -1; idx = 0; runStart = 0; huntRow = 0; hunting = false; scanC = 0; rowOpen = false;
     for (int i = 0; i < total; i++) { wall[i] = 15; order[i] = 0; mark[i] = 0; dir[i] = 0; }
     const int start = (int)(rng.f() * total) % total;
     switch (alg) {
@@ -97,6 +100,7 @@ class MazeGen : public Effect {
     }
   }
   // one unit of work; returns how much of the frame's budget it used (carving a cell = 1)
+  static constexpr float SCAN_COST = 0.5f;  // hunt and kill: a cell looked at while scanning
   float work() {
     switch (alg) {
       case BACKTRACK: case GROWING: {
@@ -105,8 +109,12 @@ class MazeGen : public Effect {
         const int k = alg == GROWING && (rng.next() & 1) ? (int)(rng.next() % nstk) : nstk - 1;
         const int c = stk[k];
         int d, n = randUncarvedNb(c, &d);
-        if (n < 0) { stk[k] = stk[--nstk]; if (alg == BACKTRACK) {} return 0.05f; }
-        if (alg == BACKTRACK) { /* keep order: the stack top */ }
+        if (n < 0) {
+          stk[k] = stk[--nstk];
+          // the backtracker walks back a cell at a time to where it can branch: the highlight goes with it
+          if (alg == BACKTRACK) { cur = nstk ? stk[nstk - 1] : -1; return 1; }
+          return 0.05f;
+        }
         link(c, d); stk[nstk++] = (int16_t)n; cur = n;
         return 1;
       }
@@ -186,18 +194,28 @@ class MazeGen : public Effect {
         return 1;
       }
       case HUNTKILL: {
-        int d, n = randUncarvedNb(cur, &d);
-        if (n >= 0) { link(cur, d); cur = n; return 1; }
-        // hunt: the first cell not yet in the maze that touches it, row by row
-        for (; huntRow < ch; huntRow++)
-          for (int x = 0; x < cw; x++) {
-            const int c = huntRow * cw + x;
-            if (order[c]) continue;
-            int opts[4], no = 0;
-            for (int dd = 0; dd < 4; dd++) { const int m = nb(c, dd); if (m >= 0 && order[m]) opts[no++] = dd; }
-            if (no) { link(c, opts[rng.next() % no]); cur = c; return 1; }
-          }
-        return -1;
+        if (!hunting) {
+          int d, n = randUncarvedNb(cur, &d);
+          if (n >= 0) { link(cur, d); cur = n; return 1; }
+          // stuck: hunt, row by row from the first row not yet all in the maze, for a cell not yet
+          // in it that touches it
+          hunting = true; scanC = huntRow * cw; cur = scanC; rowOpen = false;
+          return SCAN_COST;
+        }
+        if (scanC >= total) { hunting = false; return -1; }
+        const int c = scanC;
+        cur = c;
+        if (!order[c]) {
+          rowOpen = true;
+          int opts[4], no = 0;
+          for (int dd = 0; dd < 4; dd++) { const int m = nb(c, dd); if (m >= 0 && order[m]) opts[no++] = dd; }
+          if (no) { link(c, opts[rng.next() % no]); hunting = false; return 1; }
+        }
+        if (++scanC % cw == 0) {  // end of a row: if all of it is in the maze, later hunts start below it
+          if (!rowOpen && huntRow == scanC / cw - 1) huntRow = scanC / cw;
+          rowOpen = false;
+        }
+        return SCAN_COST;
       }
       case DIVISION: {
         while (nlst >= 4) {
@@ -284,8 +302,11 @@ class MazeGen : public Effect {
     pt += dt;
     if (phase == 0) {
       // about 15 s (30 s at 1x) whatever the size; random walks get many cheap moves per cell
-      budget += dt * total / 15.f;
-      if (budget > total) budget = total;
+      // (the backtracker's steps back count as moves too: every cell is walked into and back out of;
+      // hunt and kill's scans come to about as much again)
+      const float units = alg == BACKTRACK ? 2.f * total : alg == HUNTKILL ? 1.85f * total : (float)total;
+      budget += dt * units / 15.f;
+      if (budget > units) budget = units;
       for (int guard = 0; budget > 0 && guard < 60000; guard++) {
         const float u = work();
         if (u < 0) { phase = 1; pt = 0; cur = -1; break; }
