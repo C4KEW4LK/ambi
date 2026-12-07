@@ -8,7 +8,7 @@ namespace fx {
 // fades, and starts again. Amount = how many cells, flag = show the centres, flag2 = borders only.
 class VoronoiFill : public Effect {
   static const int MAXS = 300;
-  struct Sd { float x, y, hue, t, rad; int empty; bool growing; };
+  struct Sd { float x, y, hue, t, rad, gotR; bool growing; };  // gotR: radius when it last claimed a pixel
   Sd* s = nullptr;
   uint16_t* own = nullptr;
   float* d2 = nullptr;
@@ -48,8 +48,10 @@ class VoronoiFill : public Effect {
         if (d < d2[k]) { d2[k] = d; own[k] = (uint16_t)idx; got++; }
       }
     }
-    // a cell is convex round its centre: two rings with nothing new and it has all it will get
-    if (got) q.empty = 0; else if (q.rad > 3.f && ++q.empty >= 2) q.growing = false;
+    // a cell is convex round its centre: 2 px further out with nothing new and it has all it will get
+    // (measured in pixels, not rings: a ring is only a frame's growth wide, a fraction of a pixel at
+    // low speeds or high frame rates, and can fall between pixel centres)
+    if (got) q.gotR = q.rad; else if (q.rad > 3.f && q.rad - q.gotR > 2.f) q.growing = false;
     if (q.rad > W + H) q.growing = false;
   }
  public:
@@ -76,7 +78,7 @@ class VoronoiFill : public Effect {
       while (acc >= 1.f && ns < target) {
         acc -= 1.f;
         Sd& q = s[ns];
-        q = {1.f + rng.f() * (W - 2), 1.f + rng.f() * (H - 2), rng.f(), 0.f, 0.f, 0, true};
+        q = {1.f + rng.f() * (W - 2), 1.f + rng.f() * (H - 2), rng.f(), 0.f, 0.f, 0.f, true};
         grow(q, ns, 0.f);
         ns++;
       }
