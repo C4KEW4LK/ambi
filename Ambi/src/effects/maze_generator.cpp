@@ -302,11 +302,9 @@ class MazeGen : public Effect {
     pt += dt;
     if (phase == 0) {
       // about 15 s (30 s at 1x) whatever the size; random walks get many cheap moves per cell
-      // (the backtracker's steps back count as moves too: every cell is walked into and back out of;
-      // hunt and kill's scans come to about as much again)
-      const float units = alg == BACKTRACK ? 2.f * total : alg == HUNTKILL ? 1.85f * total : (float)total;
-      budget += dt * units / 15.f;
-      if (budget > units) budget = units;
+      // (the backtracker's steps back and hunt and kill's scans count as moves too, so those take longer)
+      budget += dt * total / 15.f;
+      if (budget > total) budget = total;
       for (int guard = 0; budget > 0 && guard < 60000; guard++) {
         const float u = work();
         if (u < 0) { phase = 1; pt = 0; cur = -1; break; }
