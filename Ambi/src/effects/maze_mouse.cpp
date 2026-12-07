@@ -4,7 +4,8 @@ namespace fx {
 
 // ---------------------------------------------------------------- Maze mouse
 // A maze is carved out, then a mouse hunts for the cheese: exploring, hitting dead ends and
-// backing up, leaving a trail. Found: the route lights up, then a new maze. Amount = maze size.
+// backing up, leaving a trail. Found: the route lights up, then a new maze. Amount = maze size,
+// flag = the maze appears at once instead of being carved.
 class MazeMouse : public Effect {
   static const int MAXC = 1400;
   // allocated while shown: wall bits (1 N, 2 E, 4 S, 8 W), carved, explored, two stacks
@@ -99,6 +100,7 @@ class MazeMouse : public Effect {
     if (sel != sizeSel) { sizeSel = sel; start(sel); }
     pt += dt;
     if (phase == 0) {
+      if (p.flag) while (nbs > 0) carve();  // the maze appears at once
       carveAcc += dt * cw * ch / 2.5f;
       while (carveAcc >= 1.f && nbs > 0) { carve(); carveAcc -= 1.f; }
       if (nbs == 0) {
@@ -214,4 +216,4 @@ class MazeMouse : public Effect {
 
 FX_REGISTER(maze, fx::effect<fx::MazeMouse>("maze", "Maze mouse")
     .group("computers", 50)
-    .card(R"card(cl:['Floor','Walls and trail','Mouse and cheese'],amt:'Maze size',amtOpts:['Smallest (2 px paths)','Tiny','Small','Medium','Large'],pals:[['Classic','#3264c8','#ffd228'],['Hedge','#288228','#ffe678'],['Neon','#00c8dc','#ff00a0'],['Paper','#3c362c','#c8281e'],['Ice','#96c8ff','#3cdcff'],['Lava','#c83c00','#ffdc50'],['Stone','#6e6964','#ffc850'],['Candy','#ff78c8','#78ffdc']])card"));
+    .card(R"card(tog2:'Maze appears at once',cl:['Floor','Walls and trail','Mouse and cheese'],amt:'Maze size',amtOpts:['Smallest (2 px paths)','Tiny','Small','Medium','Large'],pals:[['Classic','#3264c8','#ffd228'],['Hedge','#288228','#ffe678'],['Neon','#00c8dc','#ff00a0'],['Paper','#3c362c','#c8281e'],['Ice','#96c8ff','#3cdcff'],['Lava','#c83c00','#ffdc50'],['Stone','#6e6964','#ffc850'],['Candy','#ff78c8','#78ffdc']])card"));
