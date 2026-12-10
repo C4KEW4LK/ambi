@@ -257,10 +257,13 @@ main:not([data-tab=adj]) .vname::after{content:"  \203A";color:var(--faint)}
 <div class="card" data-tab="panel">
   <label>Brightness <b id="brightV"></b></label>
   <input type="range" id="brightness" min="1" max="100">
+  <label for="lightSensor">Adjust brightness to room light <b id="lightReading"></b></label>
+  <select id="lightSensor"><option value="0">Off</option><option value="1">BH1750</option><option value="2">VEML7700</option></select>
   <label>Power supply <b id="powerNow"></b></label>
   <select id="psu"><option value="2">2 A</option><option value="3">3 A</option><option value="4">4 A</option><option value="5">5 A</option>
   <option value="6">6 A</option><option value="8">8 A</option><option value="10">10 A</option><option value="0">No limit</option></select>
   <div class="row" style="margin-top:14px"><label style="margin:0">Enable microphone</label><button class="sw" id="mic" aria-label="Enable microphone"></button></div>
+  <label for="meterMic">Microphone source</label><select id="meterMic"><option value="0">Onboard stereo microphones</option><option value="1">PCB Artists I²C decibel meter</option></select>
   <div class="note" id="micNote"></div>
   <div id="clapWrap"><label>Two claps (in a quiet room)</label>
   <select id="clap"><option value="0">Do nothing</option><option value="1">Turn the panel on or off</option><option value="2">Next effect</option></select></div>
@@ -271,6 +274,11 @@ main:not([data-tab=adj]) .vname::after{content:"  \203A";color:var(--faint)}
     <option value="0">Horizontal</option><option value="2">Horizontal (flipped)</option>
   </select>
   <div class="note" id="imuNote"></div>
+  <details id="buttonMap" hidden><summary>Button wiring</summary>
+  <label for="wifiPin">WiFi button</label><select id="wifiPin"></select>
+  <label for="brightPin">Brightness button</label><select id="brightPin"></select>
+  <label for="actionPin">Third button</label><select id="actionPin"></select>
+  <button class="btn" id="applyPins">Apply button pins</button><div class="note" id="pinResult"></div></details>
   <label>Third button: press</label><select id="btn3"></select>
   <label>Third button: hold</label><select id="btn3h"></select>
   <div class="note">The WiFi button shows how to reach this page (hold 3 s: WiFi on or off). The brightness button steps 25, 50, 75, 100 % (hold: panel on or off).</div>
@@ -321,6 +329,9 @@ main:not([data-tab=adj]) .vname::after{content:"  \203A";color:var(--faint)}
   <input type="password" id="pass" placeholder="Password" style="margin-top:8px">
   <button class="btn acc" id="wifiSave">Save and restart</button>
   <div class="note">After restarting it joins this network: open http://ambi.local. If it can't connect it goes back to its own Ambi network.</div>
+  <label for="webOutput">Display output while using this page</label>
+  <select id="webOutput"><option value="0">Normal</option><option value="1">Lower panel clock (5 MHz)</option><option value="2">Pause panel output</option></select>
+  <div class="note">Normal output resumes after five seconds without interaction. The live preview continues while the panel is paused.</div>
   <label>WiFi at power-up <span class="tag rst" style="margin-left:6px">from the next restart</span></label>
   <select id="wod"><option value="0">Always on</option><option value="1">Off until the WiFi button is held for 3 s</option></select>
   <div class="note">Hold the WiFi button for 3 s at any time to turn WiFi on or off (an icon on the panel confirms). In "off until held" mode it also turns itself off after 10 minutes without anyone using this page. The clock keeps time from the board's clock chip while WiFi is off.</div></div>
@@ -401,6 +412,14 @@ main:not([data-tab=adj]) .vname::after{content:"  \203A";color:var(--faint)}
 const TIMEZONES=['Sydney / Melbourne','Brisbane','Adelaide','Darwin','Perth','Auckland','Tokyo','Singapore / HK','India','London','Paris / Berlin','New York','Chicago','Denver','Los Angeles','UTC'];
 let S=null,timers={},hwDirty=false,custPick=null,clockPick=null;
 const $=id=>document.getElementById(id);
+let lastInteraction=-Infinity;
+function noteInteraction(e){
+ if(!e.isTrusted||document.hidden||!S?.webOutput||performance.now()-lastInteraction<1000)return;
+ lastInteraction=performance.now();
+ fetch('/api/interact',{method:'POST'}).catch(()=>{});
+}
+for(const event of ['pointerdown','input','keydown','wheel','touchmove','click'])
+ document.addEventListener(event,noteInteraction,{passive:true,capture:true});
 function send(q){return fetch('/api/set?'+new URLSearchParams(q)).then(r=>r.json()).then(s=>{S=s;render()}).catch(()=>{})}
 const lastSent={};
 function later(k,q){const now=Date.now();clearTimeout(timers[k]);
@@ -469,6 +488,7 @@ function renderGlobe(){
 function render(){
  const m=S.mode,M=MODES[m];
  $('size').textContent=(S.panel?S.size+' px':'Panel failed to start: check Setup > Panel hardware');
+ $('webOutput').value=S.webOutput;
  $('fwVer').textContent=S.fw;$('fwVer2').textContent=S.fw;
  $('otaKey').style.display=S.wifi.otapw?'':'none';$('pwOld').style.display=S.wifi.otapw?'':'none';
  $('otaPwState').textContent=S.wifi.otapw?'set':'not set';
@@ -503,14 +523,18 @@ function render(){
  {const MI=S.mic||{on:0,ok:0};
   $('mic').classList.toggle('on',!!MI.on);
   $('micNote').textContent=!MI.on?'Nothing is listening. The sound effects need it on.':(MI.ok?'Sound is processed locally on the panel and is not stored.':'On, but no microphone answered on this board.');
+  $('meterMic').value=S.meterMic;
+  $('meterMic').options[0].disabled=!S.hasCodec;
+  if(S.meterMic&&MI.on&&MI.ok)$('micNote').textContent=S.decibels+' dB. Supports VU meters and loudness reactions. Waveform, spectrum, pitch, and clap detection require sampled audio.';
   const wants=!!M.sound||(!!S.react[m]&&!M.clock&&!M.globe);
-  const need=wants&&!(MI.on&&MI.ok);
+  const levelOnly=MI.on&&MI.ok&&S.meterMic&&M.sound&&M.name!='VU meters';
+  const need=levelOnly||(wants&&!(MI.on&&MI.ok));
   $('micWarn').style.display=need?'':'none';
-  $('clapWrap').style.display=MI.on?'':'none';
+  $('clapWrap').style.display=MI.on&&!S.meterMic?'':'none';
   if(document.activeElement!==$('clap'))$('clap').value=MI.clap||0;
   if(S.btn3){if(document.activeElement!==$('btn3'))$('btn3').value=S.btn3[0];if(document.activeElement!==$('btn3h'))$('btn3h').value=S.btn3[1];}
   if(need){const what=M.sound?'This effect reacts to sound':'React to sound is on';
-   $('micWarnT').textContent=!MI.on?what+', but the microphone is off.':what+', but no microphone was found on this board.';
+   $('micWarnT').textContent=levelOnly?'This effect needs sampled audio. The I²C meter supplies loudness for VU meters and React to sound.':!MI.on?what+', but the microphone is off.':what+', but no microphone was found on this board.';
    $('micWarnB').style.display=MI.on?'none':'';}}
  $('micState').textContent=!(S.mic&&S.mic.on)?'(turn it on under Brightness)':(S.mic.ok?'':'(none found on this board)');
  $('netState').textContent=S.weather.online?'':'(connect the panel to your WiFi in Setup)';
@@ -533,6 +557,10 @@ function render(){
  if(document.activeElement!==$('speed'))$('speed').value=S.speed[m];
  if(document.activeElement!==$('amount'))$('amount').value=S.amount[m];
  if(document.activeElement!==$('brightness'))$('brightness').value=S.brightness;
+ $('buttonMap').hidden=!S.buttonPins;
+ if(S.buttonPins&&!$('buttonMap').open)pinIds.forEach((id,i)=>$(id).value=S.buttonPins[i]);
+ $('lightSensor').value=S.lightSensor;
+ $('lightReading').textContent=!S.lightSensor?'':S.lux<0?'Waiting for sensor':Math.round(S.lux)+' lx';
  $('speedV').textContent=speedTxt($('speed').value);
  $('amountV').textContent=amtTxt($('amount').value);
  renderChoice(M,'amount',S.amount[m]);renderSub(M,m);if(M.amt2)renderChoice(M,'amount2',S.amount2[m]);
@@ -627,7 +655,7 @@ $('shuffle').onclick=()=>send({shuffle:S.cycle.shuffle?0:1});
 const setupOpen=()=>[...document.querySelectorAll('details[open]:not(#favTimesWrap)')].some(d=>d.offsetParent);
 // while cycling, the panel changes effect by itself: count down here, and check in every 5 s
 setInterval(()=>{if(S&&S.cycle.on)$('cycleNote').textContent=cycleText()},1000);
-setInterval(()=>{if(S&&(S.cycle.on||S.sub[S.mode])&&!document.hidden&&!setupOpen())fetch('/api/state').then(r=>r.json()).then(s=>{S=s;render()}).catch(()=>{})},5000);
+setInterval(()=>{if(S&&(S.cycle.on||S.sub[S.mode]||((S.lightSensor||(S.meterMic&&S.mic.on))&&$('lightSensor').offsetParent))&&!document.hidden&&!setupOpen())fetch('/api/state').then(r=>r.json()).then(s=>{S=s;render()}).catch(()=>{})},5000);
 
 // clock position: a 3 x 3 grid of the panel (firmware numbers: 0 centre, 1 top, 2 bottom, 3 top left,
 // 4 top right, 5 left, 6 right, 7 bottom left, 8 bottom right)
@@ -699,7 +727,21 @@ $('clap').onchange=e=>send({clap:e.target.value});
 $('btn3').onchange=e=>send({btn3:e.target.value});
 $('btn3h').onchange=e=>send({btn3h:e.target.value});
 $('tog').onclick=()=>send({amount2:S.amount2[S.mode]>=50?0:100});
+const pinIds=['wifiPin','brightPin','actionPin'];
+for(const id of pinIds){
+ for(const [pin,label] of [[-1,'Disconnected'],[6,'Up'],[7,'Down'],[12,'A0'],[3,'A1'],[9,'A2'],[10,'A3'],[11,'A4'],[8,'RX'],[18,'TX']])
+   $(id).add(new Option(pin<0?label:label+' (GPIO '+pin+')',pin));
+}
+$('applyPins').onclick=async()=>{
+ const q=new URLSearchParams(pinIds.map(id=>[id,$(id).value]));
+ try{const r=await fetch('/api/set?'+q);if(!r.ok)throw Error(await r.text());
+ S=await r.json();render();$('pinResult').textContent='Button pins saved.'}
+ catch(e){$('pinResult').textContent=e.message}
+};
+$('meterMic').onchange=e=>send({meterMic:e.target.value});
+$('lightSensor').onchange=e=>send({lightSensor:e.target.value});
 $('psu').onchange=e=>send({psu:e.target.value});
+$('webOutput').onchange=e=>send({webOutput:e.target.value});
 $('wod').onchange=e=>send({wod:e.target.value});
 $('otaGo').onclick=()=>{const f=$('otaFile').files[0];if(!f){$('otaMsg').textContent='Choose the Ambi .bin file first.';return}
  const fd=new FormData();fd.append('firmware',f,f.name);const x=new XMLHttpRequest();

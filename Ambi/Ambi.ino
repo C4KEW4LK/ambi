@@ -23,12 +23,15 @@
 #include "overlay.h"
 #include "web_ui.h"
 #include "imu.h"
+#include "light.h"
 #include "rtc.h"
 #include <esp_partition.h>
 #include <glcdfont.c>  // Adafruit GFX's classic 5 x 7 ASCII font (upper and lower case), for the network info
 #include <nvs.h>
 #include <esp_private/gdma.h>  // the panel DMA channel's id, for the small flash ring (ringStart)
 #include <soc/gdma_struct.h>
+#include <soc/lcd_cam_struct.h>
+#include <atomic>
 #include <hal/dma_types.h>
 
 // ============================================================== USER SETTINGS
@@ -52,7 +55,9 @@ static const int NUM_PANEL_SIZES = sizeof(PANEL_SIZES) / sizeof(PANEL_SIZES[0]);
 static const int MAX_PANEL_W = 256;  // whole chain
 
 // ---- Driver board. Pick exactly one.
-#define BOARD_WAVESHARE_S3_MATRIX   // Waveshare ESP32-S3-RGB-Matrix
+#if !defined(ARDUINO_ADAFRUIT_MATRIXPORTAL_ESP32S3)
+#define BOARD_WAVESHARE_S3_MATRIX
+#endif
 // #define BOARD_TRINITY            // Brian Lough ESP32 Trinity / library default pinout
 // #define BOARD_CUSTOM             // fill in the pins below
 
@@ -61,7 +66,7 @@ static const int MAX_PANEL_W = 256;  // whole chain
 // panel a fifth of its light. A 128x64 panel at full white can draw over 6 A: set the supply's rating.
 #define MAX_BRIGHTNESS 255
 #define TARGET_FPS 50
-#define FW_VERSION "1.42.7"
+#define FW_VERSION "1.43.2"
 
 // Buttons on the U8 header (pin 1 = IO45, pin 2 = IO46, pin 3 = 3V3, pin 4 = GND).
 // The board has 10k pull-downs on both, so wire each button between its IO pin and 3V3.
@@ -79,7 +84,34 @@ static const int MAX_PANEL_W = 256;  // whole chain
 #define BTN_ACTIVE HIGH
 // ============================================================================
 
-#if defined(BOARD_WAVESHARE_S3_MATRIX)
+#if defined(ARDUINO_ADAFRUIT_MATRIXPORTAL_ESP32S3)
+#define R1 42
+#define G1 41
+#define B1 40
+#define R2 38
+#define G2 39
+#define B2 37
+#define PA 45
+#define PB 36
+#define PC 48
+#define PD 35
+#define PE 21
+#define LAT 47
+#define OE 14
+#define CLK 2
+// WiFi, brightness and configurable action. External switches connect to GND.
+static const int buttonChoices[] = {-1, 6, 7, 12, 3, 9, 10, 11, 8, 18};
+static int8_t buttonPins[3] = {6, 7, -1};
+static bool validButtons(const int8_t* pins) {
+  for (int i = 0; i < 3; ++i) {
+    bool allowed = false;
+    for (int choice : buttonChoices) if (pins[i] == choice) allowed = true;
+    if (!allowed) return false;
+    for (int j = 0; j < i; ++j) if (pins[i] >= 0 && pins[i] == pins[j]) return false;
+  }
+  return true;
+}
+#elif defined(BOARD_WAVESHARE_S3_MATRIX)
 // Pin map published by Waveshare for the ESP32-S3-RGB-Matrix driver board
 #define R1 4
 #define G1 5
@@ -226,7 +258,7 @@ uint8_t boostCols[256], boostRows[256];
 bool boostKeep = false;
 uint8_t boostFrames = 1, pushFlashFrames = 1;  // a kept-picture flash's length, in 120ths of a second
 bool boostOnTop = false, pushFlashOnTop = false;  // ... and its way (see ringBuild)
-volatile int wantBrightness = -1;   // brightness for the sender to apply (-1 = nothing pending)
+std::atomic<int> wantBrightness{-1};   // brightness for the sender to apply (-1 = nothing pending)
 volatile uint32_t pushUs = 0;       // how long the last send took
 
 struct Settings {
@@ -314,6 +346,19 @@ void buildGainLut() {
 // changeable in Setup). On demand it also switches itself off after 10 minutes without page use.
 uint8_t wifiOnDemand = 0;
 bool wifiActive = false, webStarted = false;
+enum WebOutput { WEB_NORMAL, WEB_SLOW, WEB_PAUSE };
+constexpr WebOutput DEFAULT_WEB_OUTPUT = WEB_SLOW;
+uint8_t webOutput = DEFAULT_WEB_OUTPUT;
+static constexpr uint32_t WEB_OUTPUT_IDLE_MS = 5000;
+// The web task posts activity. Only the panel sender changes the clock or stops DMA.
+std::atomic<int> webOutputRequest{-1};
+std::atomic<int> activeWebOutput{WEB_NORMAL};
+static constexpr int WEB_CLOCK_DIV = 32;  // PLL160M / 32 = 5 MHz
+int normalClockDiv = 0;
+
+void webInteraction() {
+  if (webOutput != WEB_NORMAL) webOutputRequest.store(webOutput);
+}
 uint32_t lastWebUse = 0;
 const uint32_t WIFI_IDLE_OFF_MS = 10UL * 60 * 1000;
 uint32_t iconUntil = 0;  // show the WiFi on/off icon on the panel until this time
@@ -654,6 +699,16 @@ void loadSettings() {
   if (prefs.getBytesLength("imucal") == sizeof(imu::Cal)) prefs.getBytes("imucal", &imu::cal, sizeof(imu::Cal));
   imu::offset = prefs.getUChar("ioff", 0) & 3;
   psuAmps = prefs.getUChar("psu", 3);
+  ambient::select((ambient::Sensor)min((int)prefs.getUChar("light", 0), (int)ambient::VEML7700));
+#ifdef ARDUINO_ADAFRUIT_MATRIXPORTAL_ESP32S3
+  int8_t savedPins[3];
+  if (prefs.getBytesLength("btnPins") == sizeof(savedPins) &&
+      prefs.getBytes("btnPins", savedPins, sizeof(savedPins)) == sizeof(savedPins) && validButtons(savedPins))
+    memcpy(buttonPins, savedPins, sizeof(savedPins));
+#endif
+  webOutput = prefs.getUChar("webOutput", DEFAULT_WEB_OUTPUT);
+  if (webOutput > WEB_PAUSE) webOutput = DEFAULT_WEB_OUTPUT;
+  audio::useMeter = !audio::hasCodec || prefs.getBool("meterMic", false);
   micOn = prefs.getUChar("mic", 0) ? 1 : 0;
   for (uint8_t& f : favTime) if (f >= FAV_CHOICES) f = FAV_DEFAULT;
   { const uint8_t c = prefs.getUChar("cycle", 0); cycleOn = c & 1; cycleShuffle = (c >> 1) & 1; }
@@ -827,7 +882,7 @@ float powerEstimate = 0;        // amps, last frame (for the web page)
 void applyBrightness(bool force = true) {
   if (!display) return;
   static uint32_t lastAt = 0;
-  uint8_t b = cfg.on ? (uint8_t)(cfg.brightness * MAX_BRIGHTNESS / 100 * powerScale) : 0;
+  uint8_t b = cfg.on ? (uint8_t)(cfg.brightness * MAX_BRIGHTNESS / 100 * ambient::scale * powerScale) : 0;
   if (b == appliedBrightness) return;
   if (!force) {
     bool down = b < appliedBrightness;
@@ -1096,14 +1151,43 @@ static uint32_t ringDue() {
 }
 
 void pushTaskFn(void*) {
+  uint32_t expires = 0;
+  int output = WEB_NORMAL;
+  int brightness = appliedBrightness;
   for (;;) {
     // (a flash ring running: wake when it is due to come out)
     const uint32_t due = ringDue();
     const TickType_t wait = due == UINT32_MAX ? pdMS_TO_TICKS(50) : min<TickType_t>(pdMS_TO_TICKS(50), (due + 999) / 1000 / portTICK_PERIOD_MS);
     bool haveFrame = xSemaphoreTake(pushGo, wait) == pdTRUE;
     if (ringDue() == 0) ringStop();
-    int b = wantBrightness;
-    if (b >= 0) { wantBrightness = -1; display->setBrightness8((uint8_t)b); }
+    const int b = wantBrightness.exchange(-1);
+    if (b >= 0) brightness = b;
+    const uint32_t now = millis();
+    int next = webOutputRequest.exchange(-1);
+    if (next >= 0) expires = now + WEB_OUTPUT_IDLE_MS;
+    else next = (int32_t)(now - expires) >= 0 ? WEB_NORMAL : output;
+    const bool resuming = output == WEB_PAUSE && next != WEB_PAUSE;
+    if (next != output) {
+      ringStop();
+      if (next == WEB_PAUSE) {
+        display->setBrightness8(0);
+        // Let OE go inactive throughout a scan before stopping on a latched row.
+        delay(2 + 2000 / max(1, panelHz()));
+        display->stopDMAoutput();
+        for (auto& buffer : boosted) buffer.fb = nullptr;  // stopDMAoutput clears both buffers
+      }
+      // The S3 library uses PLL160M. Keep the driver's actual divider for restoration.
+      LCD_CAM.lcd_clock.lcd_clkm_div_num = next == WEB_SLOW ? max(WEB_CLOCK_DIV, normalClockDiv) : normalClockDiv;
+      LCD_CAM.lcd_user.lcd_update = 1;
+      if (resuming) (display->*panelGet(BusRob())).dma_transfer_start();
+      output = next;
+      activeWebOutput.store(output);
+    }
+    if (output == WEB_PAUSE) {
+      if (haveFrame) { pushUs = 0; xSemaphoreGive(pushIdle); }
+      continue;
+    }
+    if (b >= 0 || resuming) display->setBrightness8(brightness);
     if (!haveFrame) continue;  // (timed out: still picks up brightness changes while off)
     uint32_t t0 = micros();
     const fx::RGB* f = frames[pushSlot];
@@ -1209,7 +1293,7 @@ void powerLimit(const fx::RGB* f, int n) {
   uint32_t sum = 0;
   for (int i = 0; i < n; i++) sum += lin[f[i].r] + lin[f[i].g] + lin[f[i].b];
   float load = sum / (3.f * 1024.f * n);  // 0..1, 1 = full white
-  float bfrac = cfg.on ? cfg.brightness * MAX_BRIGHTNESS / 100.f / 255.f : 0.f;
+  float bfrac = cfg.on ? cfg.brightness * MAX_BRIGHTNESS / 100.f / 255.f * ambient::scale : 0.f;
   float full = PANEL_WHITE_A * (PW * PH / 8192.f) * bfrac * load;  // amps at the brightness setting, before limiting (scaled by the pixel count)
   float target = 1.f;
   if (psuAmps) {
@@ -1340,7 +1424,7 @@ bool boostPlan(fx::Effect* e, const fx::Params& p, const fx::RGB* f, uint8_t* ma
   }
   // amps each marked pair draws per slot it is lit in (the same model as powerLimit)
   const uint16_t* lin = cieLin();
-  const float bfrac = cfg.brightness * MAX_BRIGHTNESS / 100.f / 255.f * powerScale;
+  const float bfrac = cfg.brightness * MAX_BRIGHTNESS / 100.f / 255.f * ambient::scale * powerScale;
   const float perLoad = PANEL_WHITE_A * (PW * PH / 8192.f) * bfrac / (3.f * 1024.f * N);
   uint32_t load = 0;
   for (int y = 0; y < LH; y++)
@@ -1386,6 +1470,11 @@ String stateJson() {
   String s = "{";
   s += "\"on\":" + String(cfg.on ? "true" : "false");
   s += ",\"mode\":" + String(cfg.mode);
+  s += ",\"webOutput\":" + String(webOutput);
+  s += ",\"lightSensor\":" + String((int)ambient::sensor) + ",\"lux\":" + String(ambient::lux, 1);
+#ifdef ARDUINO_ADAFRUIT_MATRIXPORTAL_ESP32S3
+  s += ",\"buttonPins\":[" + String((int)buttonPins[0]) + "," + String((int)buttonPins[1]) + "," + String((int)buttonPins[2]) + "]";
+#endif
   s += ",\"brightness\":" + String(cfg.brightness);
   s += ",\"rotation\":" + String(cfg.rotation);
   auto arr = [&](const char* name, const uint8_t* v) {
@@ -1454,6 +1543,7 @@ String stateJson() {
        ",\"hz\":" + String(panelHz()) + ",\"ram0\":" + String(ramBeforePanel) + "}";
   s += ",\"colour\":{\"order\":" + String(colOrder) + ",\"r\":" + String(colGain[0]) + ",\"g\":" + String(colGain[1]) +
        ",\"b\":" + String(colGain[2]) + "}";
+  s += ",\"meterMic\":" + String((int)audio::useMeter) + ",\"hasCodec\":" + String((int)audio::hasCodec) + ",\"decibels\":" + String(audio::decibels);
   s += ",\"mic\":{\"on\":" + String(micOn) + ",\"ok\":" + String(audio::ok ? 1 : 0) + ",\"clap\":" + String(clapMode) + "}";
   s += ",\"btn3\":[" + String(btn3Press) + "," + String(btn3Hold) + "]";
   s += ",\"power\":{\"psu\":" + String(psuAmps) + ",\"amps\":" + String(powerEstimate, 1) + ",\"limit\":" + String((int)(powerScale * 100)) + "}";
@@ -1475,6 +1565,38 @@ int argInt(const char* name, int lo, int hi, int fallback) {
 }
 
 void handleSet() {
+  if (server.hasArg("webOutput")) {
+    const int choice = argInt("webOutput", WEB_NORMAL, WEB_PAUSE, webOutput);
+    if (choice != webOutput) {
+      webOutput = choice;
+      prefs.begin(PREFS_NS, false); prefs.putUChar("webOutput", webOutput); prefs.end();
+    }
+    webOutputRequest.store(webOutput);
+  }
+  webInteraction();
+#ifdef ARDUINO_ADAFRUIT_MATRIXPORTAL_ESP32S3
+  if (server.hasArg("wifiPin") || server.hasArg("brightPin") || server.hasArg("actionPin")) {
+    const char* keys[] = {"wifiPin", "brightPin", "actionPin"};
+    int8_t pins[3];
+    for (int i = 0; i < 3; ++i) {
+      pins[i] = buttonPins[i];
+      if (!server.hasArg(keys[i])) continue;
+      String value = server.arg(keys[i]);
+      int pin = value.toInt();
+      if (pin < -1 || pin > 48 || value != String(pin)) { server.send(400, "text/plain", "Invalid GPIO"); return; }
+      pins[i] = pin;
+    }
+    if (!validButtons(pins)) { server.send(400, "text/plain", "Choose distinct available button pins"); return; }
+    for (int pin : buttonPins) if (pin >= 0) pinMode(pin, INPUT);
+    memcpy(buttonPins, pins, sizeof(pins));
+    for (int pin : buttonPins) if (pin >= 0) pinMode(pin, INPUT_PULLUP);
+    prefs.begin(PREFS_NS, false); prefs.putBytes("btnPins", pins, sizeof(pins)); prefs.end();
+  }
+#endif
+  if (server.hasArg("lightSensor")) {
+    ambient::select((ambient::Sensor)argInt("lightSensor", 0, 2, ambient::sensor));
+    prefs.begin(PREFS_NS, false); prefs.putUChar("light", ambient::sensor); prefs.end();
+  }
   cfg.on = argInt("on", 0, 1, cfg.on);
   int mode = argInt("mode", 0, NUM_MODES - 1, cfg.mode);
   if (mode != cfg.mode) { cfg.mode = mode; activate(mode); }
@@ -1573,6 +1695,16 @@ void handleSet() {
   if (server.hasArg("clap")) {
     clapMode = argInt("clap", 0, 2, clapMode);
     prefs.begin(PREFS_NS, false); prefs.putUChar("clap", clapMode); prefs.end();
+  }
+  if (server.hasArg("meterMic") && audio::hasCodec) {
+    bool useMeter = argInt("meterMic", 0, 1, audio::useMeter);
+    if (useMeter != audio::useMeter) {
+      audio::end();
+      if (audio::ok) { server.send(503, "text/plain", "Microphone is busy"); return; }
+      audio::useMeter = useMeter;
+      prefs.begin(PREFS_NS, false); prefs.putBool("meterMic", useMeter); prefs.end();
+      if (micOn) audio::begin(0);
+    }
   }
   if (server.hasArg("mic")) {
     micOn = argInt("mic", 0, 1, micOn);
@@ -1681,7 +1813,12 @@ void cors() {
 
 void setupWeb() {
   { static const char* hdrs[] = {"Content-Length"}; server.collectHeaders(hdrs, 1); }
-  server.on("/", [] { if (!captiveRedirect()) server.send_P(200, "text/html", INDEX_HTML); });
+  server.on("/", [] {
+    if (captiveRedirect()) return;
+    webInteraction();
+    server.send_P(200, "text/html", INDEX_HTML);
+  });
+  server.on("/api/interact", HTTP_POST, [] { webInteraction(); server.send(204); });
   server.on("/modes.js", sendModesJs);  // the effects' settings cards and tab rows, for the page
   // for the flasher's "update over WiFi": which version is running, is a password needed
   server.on("/api/version", [] {
@@ -2026,6 +2163,7 @@ void wifiStart() {
 
 void wifiStop() {
   if (!wifiActive) return;
+  webOutputRequest.store(WEB_NORMAL);
   MDNS.end();
   if (dnsOn) { dnsServer.stop(); dnsOn = false; }
   WiFi.disconnect(true);
@@ -2062,6 +2200,9 @@ int panelHz() {
   int hz = display->calculated_refresh_rate;
 #if CONFIG_IDF_TARGET_ESP32S3
   if (!hw.clk) hz = hz * 8 / 7;
+  const int output = activeWebOutput.load();
+  if (output == WEB_PAUSE) return 0;
+  if (output == WEB_SLOW) hz = hz * normalClockDiv / max(WEB_CLOCK_DIV, normalClockDiv);
 #endif
   return hz;
 }
@@ -2083,6 +2224,7 @@ bool tryPanel(int bits, bool dbl) {
                 panelChain, bits, dbl ? "double" : "single", hw.clk ? 10 : 20, hw.driver, hw.clkphase);
   display = new MatrixPanel_I2S_DMA(mx);
   if (display->begin()) {
+    normalClockDiv = LCD_CAM.lcd_clock.lcd_clkm_div_num;
     doubleBuffered = dbl;
     panelBits = bits;
     Serial.printf("Panel started: %d Hz refresh, lsb/msb transition bit %d, %u KB internal RAM left\n",
@@ -2151,8 +2293,12 @@ void setup() {
   if (micOn) audio::begin(0);  // the microphones (on the I2C bus too), analysed on core 0
   rtc::begin();
   rtc::load();             // the time, even without WiFi
+#ifdef ARDUINO_ADAFRUIT_MATRIXPORTAL_ESP32S3
+  for (int pin : buttonPins) if (pin >= 0) pinMode(pin, INPUT_PULLUP);
+#else
   pinMode(BTN_A, INPUT);   // external 10k pull-downs on the board
   pinMode(BTN_B, INPUT);
+#endif
 
   // Network first, so the web page (and the Setup section) is reachable even if the panel won't start
   if (!wifiOnDemand) wifiStart();
@@ -2193,6 +2339,11 @@ Button btnWifi{3000}, btnBright{800}, btn3{800};
 // Which single button is held: WiFi (IO45 high), brightness (IO46 high), or the third (neither, but
 // IO45 driven high reaches IO46). Two at once look like other buttons, so the last reading stands.
 void readButtons(bool& w, bool& b, bool& t) {
+#ifdef ARDUINO_ADAFRUIT_MATRIXPORTAL_ESP32S3
+  w = buttonPins[0] >= 0 && digitalRead(buttonPins[0]) == LOW;
+  b = buttonPins[1] >= 0 && digitalRead(buttonPins[1]) == LOW;
+  t = buttonPins[2] >= 0 && digitalRead(buttonPins[2]) == LOW;
+#else
   static bool lw = false, lb = false, lt = false;
   const bool a = digitalRead(BTN_A) == BTN_ACTIVE, c = digitalRead(BTN_B) == BTN_ACTIVE;
   if (a && c) { w = lw; b = lb; t = lt; return; }
@@ -2205,6 +2356,7 @@ void readButtons(bool& w, bool& b, bool& t) {
     pinMode(BTN_A, INPUT);
   }
   lw = w = a; lb = b = c; lt = t = third;
+#endif
 }
 
 // next (dir 1) or previous (dir -1) effect in the grouped order of BROWSE
@@ -2486,6 +2638,7 @@ void loop() {
   float dt = (now - last) * 1e-6f;
   last = now;
   if (dt > 0.1f) dt = 0.1f;
+  ambient::update();
   imu::update(dt);
   autoOrient(dt);
   audio::latest(heard);

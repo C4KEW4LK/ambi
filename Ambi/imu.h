@@ -13,7 +13,11 @@
 
 namespace imu {
 
+#ifdef ARDUINO_ADAFRUIT_MATRIXPORTAL_ESP32S3
+static const int SDA_PIN = SDA, SCL_PIN = SCL;
+#else
 static const int SDA_PIN = 47, SCL_PIN = 48;
+#endif
 
 struct Cal {
   uint32_t magic = 0;   // CAL_MAGIC when valid
@@ -32,7 +36,11 @@ static Cal cal;
 static uint8_t offset = 0;         // extra quarter turns (user fix-up from the web page)
 // How the QMI8658 sits relative to the panel on the Waveshare ESP32-S3-RGB-Matrix mounted on a
 // 128x64 panel: the raw sensor axes are a quarter turn from the panel's. Used when not calibrated.
+#ifdef ARDUINO_ADAFRUIT_MATRIXPORTAL_ESP32S3
+static const uint8_t DEFAULT_TURNS = 0;  // use sensor axes until the mounted panel is calibrated
+#else
 static const uint8_t DEFAULT_TURNS = 3;
+#endif
 
 static bool wr(uint8_t reg, uint8_t v) {
   Wire.beginTransmission(addr);
@@ -55,6 +63,12 @@ enum : uint8_t { WHO_AM_I = 0x00, CTRL1 = 0x02, CTRL2 = 0x03, CTRL5 = 0x06, CTRL
 static bool begin() {
   Wire.begin(SDA_PIN, SCL_PIN);
   Wire.setClock(400000);
+#ifdef ARDUINO_ADAFRUIT_MATRIXPORTAL_ESP32S3
+  addr = 0x19;
+  uint8_t id;
+  ok = rd(0x0f, &id, 1) && id == 0x33 && wr(0x23, 0x98) && wr(0x20, 0x57);  // BDU, ±4 g, high resolution, 100 Hz
+  return ok;
+#else
   const uint8_t cands[] = {0x6B, 0x6A};
   for (uint8_t a : cands) {
     addr = a;
@@ -76,14 +90,20 @@ static bool begin() {
   ok = false;
   Serial.println("QMI8658 not found: IMU features disabled");
   return false;
+#endif
 }
 
 // call often; dt in seconds
 static void update(float dt) {
   if (!ok) return;
   uint8_t b[6];
+#ifdef ARDUINO_ADAFRUIT_MATRIXPORTAL_ESP32S3
+  if (!rd(0x28 | 0x80, b, 6)) return;  // LIS3DH auto-increment, 12-bit left aligned
+  for (int i = 0; i < 3; i++) raw[i] = ((int16_t)(b[2*i] | (b[2*i+1] << 8)) / 16) * 0.002f;
+#else
   if (!rd(AX_L, b, 6)) return;
   for (int i = 0; i < 3; i++) raw[i] = (int16_t)(b[2 * i] | (b[2 * i + 1] << 8)) * (1.f / 8192.f);  // 4 g range
+#endif
   if (!primed) { memcpy(lp, raw, sizeof(lp)); primed = true; }
   float k = dt / (0.15f + dt);
   for (int i = 0; i < 3; i++) lp[i] += (raw[i] - lp[i]) * k;

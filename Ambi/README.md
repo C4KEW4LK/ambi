@@ -21,7 +21,15 @@ lava lamp (optional lamp-shaped crop when vertical), fire, candles, wave machine
 
 **Alternative driver:** ESP32 Trinity (classic ESP32). Select `BOARD_TRINITY`. Works, but 128 x 64 with double buffering is close to the classic ESP32's RAM limit; the S3 board has headroom.
 
-Avoid the Adafruit MatrixPortal S3 for this project: the library authors note its PCB layout can cause WiFi interference, and the web UI needs WiFi.
+**Adafruit MatrixPortal S3:** build in Arduino with **Adafruit MatrixPortal ESP32-S3**, **QSPI PSRAM**, **Default (3MB APP/1.5MB SPIFFS)** and USB CDC enabled. Board selection sets the display pins and LIS3DH accelerometer driver. For a 1/32-scan panel, set the physical address-E jumper to the pin specified by the panel maker. Use the two-position IMU calibration after mounting. WiFi and live preview with an active panel still need hardware verification. The DMA library documents WiFi interference on this board. The bundled browser installer targets Waveshare. [Adafruit board guide](https://learn.adafruit.com/adafruit-matrixportal-s3/pinouts) · [DMA library](https://github.com/mrcodetastic/ESP32-HUB75-MatrixPanel-DMA)
+
+### Optional I²C sensors on either board
+
+Connect sensor GND, 3.3 V, SDA and SCL to the shared I²C bus. MatrixPortal's STEMMA QT uses SDA 16 and SCL 17. Waveshare's onboard sensor bus uses SDA 47 and SCL 48. Its U8 button header carries GPIO 45 and 46. Check access to the sensor bus on your board before wiring. The light sensor and sound meter can share the bus.
+
+- **Room light:** choose BH1750 (address 0x23 or 0x5C) or VEML7700 (0x10) under Panel → Adjust brightness to room light. The brightness slider sets the ceiling. Ambi smooths the light reading, uses 10% of the slider setting in darkness and reaches the slider setting at 500 lux. The supply current limit still applies. With the feature off or a sensor missing, the slider controls brightness directly. Mount the sensor where it sees the room rather than the LEDs.
+- **I²C sound:** select the PCB Artists I²C decibel meter (0x48, firmware IDs 0x31, 0x32 or 0x81) and enable the microphone. Ambi reads sound level for VU meters and loudness reactions. Both VU needles show the same mono level. Effects needing frequency bands, waveform, stereo position or pitch, and the double-clap control, require sampled audio. The Waveshare onboard stereo microphones remain its default. MatrixPortal defaults to the external meter. [Meter register reference](https://pcbartists.com/product-documentation/i2c-decibel-meter-programming-manual/)
+- **MatrixPortal buttons:** open Panel → Button wiring. WiFi defaults to Up (GPIO 6), brightness to Down (GPIO 7), and the third action to Disconnected. Each can use either onboard button or an exposed A0–A4, RX or TX pin. Connect each external momentary switch between its selected GPIO and GND. Apply all three assignments together to swap pins. Each connected button needs its own pin. GPIO 3 (A1) is a strapping pin, so release that switch during reset.
 
 ## Wiring
 
@@ -87,6 +95,8 @@ The flasher asks for **WiFi at power-up**: *Always on* (default) or *Off until t
 ## Setup page (no recompiling needed)
 
 The web page's **Setup** section sets the WiFi network, calibrates the motion sensor (stand it up the normal wide way, Step 1; lay it flat screen-up, Step 2) and picks the panel driver chip (Generic, FM6126A, ICN2038S...) and clock phase. Auto-orient is a switch under Brightness; it pauses while the tilt tank is on so the liquid can flow.
+
+**Display output while using the web page:** in Setup, choose Lower panel clock (5 MHz, default), Normal, or Pause panel output. The lower clock keeps the picture visible at a lower refresh rate. Pause blanks the panel and stops its clock while the web preview continues. Opening the page or using its controls activates the setting. After five seconds without interaction, the panel resumes its configured output. Background polling and live preview requests do not extend the timer.
 
 ## Buttons (U8 header)
 

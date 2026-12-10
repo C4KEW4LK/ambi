@@ -16,6 +16,14 @@ static const int RATE = 48000;  // MCLK 12.288 MHz (256 x)
 static i2s_chan_handle_t rx = nullptr;
 static bool ok = false;
 static uint8_t addr = 0;
+#ifdef ARDUINO_ADAFRUIT_MATRIXPORTAL_ESP32S3
+static const bool hasCodec = false;
+#else
+static const bool hasCodec = true;
+#endif
+static bool useMeter = !hasCodec, meterEnabled = false;
+static uint32_t meterDue = 0;
+static int decibels = -1;
 static fx::AudioAnalyser analyser;
 static fx::AudioFrame shared;
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
@@ -94,6 +102,15 @@ static void task(void*) {
 
 // call after the I2C bus is up (imu::begin)
 static void begin(int core) {
+  if (useMeter) {
+    if (!meterEnabled) {
+      meterEnabled = true;
+      meterDue = millis();
+      addr = 0x48;
+    }
+    return;
+  }
+  if (!hasCodec) return;
   if (rx) return;  // already listening
   addr = 0;
   i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_AUTO, I2S_ROLE_MASTER);
@@ -136,6 +153,8 @@ static void begin(int core) {
 // stop listening: the task finishes its read (at most 200 ms), then the ADC powers down
 static void end() {
   ok = false;
+  meterEnabled = false;
+  decibels = -1;
   if (!rx) return;
   running = false;
   for (int i = 0; i < 50 && !taskDone; i++) delay(10);
@@ -147,6 +166,30 @@ static void end() {
 
 // the latest analysis (f.ok false when there's no microphone)
 static void latest(fx::AudioFrame& f) {
+  if (meterEnabled) {
+    uint32_t now = millis();
+    if ((int32_t)(now - meterDue) >= 0) {
+      meterDue = now + 125;
+      if (!ok) {
+        uint8_t version;
+        ok = rd(0x00, version) && (version == 0x31 || version == 0x32 || version == 0x81)
+             && wr(0x07, 0) && wr(0x08, 125);  // fast averaging, high byte first
+        if (ok) f = fx::AudioFrame{};
+      }
+      uint8_t sample;
+      ok = ok && rd(0x0a, sample);
+      if (ok) {
+        decibels = sample;
+        f.level = f.levelL = f.levelR = fminf(1.f, fmaxf(0.f, (sample - 35.f) / 55.f));
+        ++f.seq;
+      } else {
+        decibels = -1;
+        meterDue = now + 5000;
+      }
+    }
+    f.ok = ok;
+    return;
+  }
   if (!ok) { f.ok = false; return; }
   portENTER_CRITICAL(&mux);
   f = shared;
