@@ -5,7 +5,7 @@ Each one as it starts out, with its default settings: a 5 second clip (GIF, and 
 ## Contents
 
 - **[Glow and light](#glow-and-light)**: [Lava lamp](#lava-lamp), [Fire](#fire), [Candles](#candles), [Embers](#embers), [Fireflies](#fireflies), [Bokeh](#bokeh), [Plasma](#plasma), [Pool light](#pool-light)
-- **[Water](#water)**: [Wave machine](#wave-machine), [Beach](#beach), [Open sea](#open-sea), [Ocean from above](#ocean-from-above), [Waterfall](#waterfall), [Rain on a window](#rain-on-a-window), [Rain on a pond](#rain-on-a-pond), [Ink in water](#ink-in-water), [Tilt tank](#tilt-tank)
+- **[Water](#water)**: [Wave machine](#wave-machine), [Beach](#beach), [Open sea](#open-sea), [Ocean from above](#ocean-from-above), [Rain on a window](#rain-on-a-window), [Rain on a pond](#rain-on-a-pond), [Ink in water](#ink-in-water), [Tilt tank](#tilt-tank)
 - **[Sky and space](#sky-and-space)**: [Aurora](#aurora), [Arctic night](#arctic-night), [Night sky](#night-sky), [Starfield](#starfield), [Galaxy](#galaxy), [Orbits](#orbits), [Planets](#planets), [Sunset clouds](#sunset-clouds), [Thunderstorm](#thunderstorm), [Fireworks](#fireworks)
 - **[Nature and seasons](#nature-and-seasons)**: [Snowfall](#snowfall), [Snow globe](#snow-globe), [Christmas tree](#christmas-tree), [Falling leaves](#falling-leaves), [Grass](#grass), [Murmuration](#murmuration)
 - **[Physics toys](#physics-toys)**: [Hourglass](#hourglass), [Sandfall](#sandfall), [Sand art](#sand-art), [Sand drawing](#sand-drawing), [Pendulum wave](#pendulum-wave), [Double pendulum](#double-pendulum), [Newton's cradle](#newtons-cradle), [Galton board](#galton-board), [Bouncing balls](#bouncing-balls), [Bouncing logo](#bouncing-logo), [Dominoes](#dominoes)
@@ -164,18 +164,6 @@ The sea seen straight down as from a plane, or as an isometric block with its si
 <details><summary>Every setting</summary>
 
 ![Ocean from above: every setting](ocean-from-above-settings.png)
-
-</details>
-
-### Waterfall
-
-Water tumbling over a cliff, split by rocks, with mist at the bottom. Video: [mp4](waterfall.mp4), [webm](waterfall.webm).
-
-![Waterfall](waterfall.gif)
-
-<details><summary>Every setting</summary>
-
-![Waterfall: every setting](waterfall-settings.png)
 
 </details>
 

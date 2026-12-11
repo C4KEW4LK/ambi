@@ -11,7 +11,6 @@ Wave machine	A wave machine desk toy: two liquids rocking in a tank, simulated a
 Beach	Waves rolling in and foaming up a sandy beach.
 Open sea	The sea out to the horizon in perspective, with a glitter path under the sun or moon.
 Ocean from above	The sea seen straight down as from a plane, or as an isometric block with its sides cut away; whitecaps grow with the wind.
-Waterfall	Water tumbling over a cliff, split by rocks, with mist at the bottom.
 Rain on a window	Raindrops running down a window pane.
 Rain on a pond	Rain on a pond seen from above: rings spread and cross, and leaves drift on the breeze and bob on the ripples.
 Ink in water	Plumes of ink sinking and curling through water.
