@@ -76,5 +76,6 @@ class Lissajous : public Effect {
 }  // namespace fx
 
 FX_REGISTER(lissajous, fx::effect<fx::Lissajous>("lissajous", "Lissajous figures")
+    .smoothSmall()
     .group("maths", 30)
     .card(R"card(tog2:'Rail (whole figure)',cl:['Background','Tail','Dot'],amt:'Tail length',amt2:'Phase drift',pals:[['Spectrum','#ff3ca0','#3cc8ff'],['Scope','#005a1e','#3cff78'],['Amber','#961e00','#ffaa28'],['Violet','#5a28ff','#ff5ac8'],['Ice','#14328c','#64c8ff'],['Rose','#780a32','#ff5a96'],['Gold','#6e4600','#ffd23c'],['Teal','#005050','#28f0c8']])card"));

@@ -143,6 +143,7 @@ class Attractors : public Effect {
 }  // namespace fx
 
 FX_REGISTER(attractors, fx::effect<fx::Attractors>("attractors", "Strange attractors")
+    .smoothSmall()
     .group("science", 80)
     .amount(0)
     .amount2(50)

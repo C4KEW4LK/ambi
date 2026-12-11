@@ -67,7 +67,9 @@ int main(int argc, char** argv) {
     fprintf(labels, "%s\t%s\n", inf.name, g < FX_NUM_GROUPS ? FX_GROUPS[g].title : "Other"); fflush(labels);
     void* mem = malloc(inf.size);
     Effect* e = inf.construct(mem);
-    e->reset(W, H);
+    const bool dbl = drawsDouble(inf, W, H);  // small panels: drawn at twice the size and shrunk, as on the board
+    RGB* big = dbl ? (RGB*)calloc(4 * W * H, sizeof(RGB)) : nullptr;
+    e->reset(dbl ? 2 * W : W, dbl ? 2 * H : H);
     Params p;
     p.amount = inf.def.amount / 100.f; p.amount2 = inf.def.amount2 / 100.f; p.amount3 = inf.def.amount3 / 100.f;
     p.flag = inf.def.flag; p.flag2 = inf.def.flag2; p.flag3 = inf.def.flag3; p.palette = inf.def.palette; p.audio = &A; p.h24 = true;
@@ -93,9 +95,13 @@ int main(int argc, char** argv) {
       p.month = 12; p.mday = 5; p.wday = 6;
       p.realDt = dt;
       e->step(dt * speed, p);
-      if (s >= warmSteps && (s - warmSteps) % every == 0) { ditherReset(); e->draw(o, p); fwrite(o, 3, W * H, F); }
+      if (s >= warmSteps && (s - warmSteps) % every == 0) {
+        ditherReset();
+        if (dbl) { e->draw(big, p); shrinkHalf(big, o, W, H); } else e->draw(o, p);
+        fwrite(o, 3, W * H, F);
+      }
     }
-    fclose(F); e->release(); e->~Effect(); free(mem);
+    fclose(F); e->release(); e->~Effect(); free(mem); free(big);
     fprintf(stderr, "%d ", bi);
   }
   fclose(labels);

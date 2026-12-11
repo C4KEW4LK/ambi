@@ -563,6 +563,7 @@ class WindTunnel : public Effect {
 }  // namespace fx
 
 FX_REGISTER(windtunnel, fx::effect<fx::WindTunnel>("windtunnel", "Wind tunnel")
+    .smoothSmall()
     .group("science", 15)
     .amount(0)
     .amount2(45)

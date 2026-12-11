@@ -123,6 +123,7 @@ class DoublePendulum : public Effect {
 }  // namespace fx
 
 FX_REGISTER(dpendulum, fx::effect<fx::DoublePendulum>("dpendulum", "Double pendulum")
+    .smoothSmall()
     .group("physics", 60)
     .amount2(50)
     .flag(1)

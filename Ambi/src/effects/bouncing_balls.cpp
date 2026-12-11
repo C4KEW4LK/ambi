@@ -166,6 +166,7 @@ class Balls : public Effect {
 }  // namespace fx
 
 FX_REGISTER(balls, fx::effect<fx::Balls>("balls", "Bouncing balls")
+    .smoothSmall()
     .group("physics", 90)
     .amount(100)
     .flag(1)

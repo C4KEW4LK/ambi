@@ -612,6 +612,7 @@ struct EffectInfo {
   bool fixed = false;             // runs at 1x whatever the speed slider says (clocks, sound)
   bool internet = false;          // needs the internet: skipped while the panel is off your WiFi
   bool turns = false;             // turned upside down, it calls turnOver() instead of rotating
+  bool dbl = false;               // drawn at twice the size and shrunk on small panels (drawsDouble)
   size_t size = 0;
   Effect* (*construct)(void* mem) = nullptr;  // builds the effect in size bytes at mem
 
@@ -630,7 +631,35 @@ struct EffectInfo {
   EffectInfo& fixedSpeed() { fixed = true; return *this; }
   EffectInfo& needsInternet() { internet = true; return *this; }
   EffectInfo& turnsOver() { turns = true; return *this; }
+  // On small panels, draw it at twice the width and height and shrink it (drawsDouble): smoother edges.
+  // For effects of lines and round shapes; not for text, pixel art, single-pixel sparks or extra brightness.
+  EffectInfo& smoothSmall() { dbl = true; return *this; }
 };
+
+// Drawing at twice the size (smoothSmall): on panels with at most a quarter of 128 x 64's pixels, such an
+// effect is set up and drawn at twice the width and height, the same work as a 128 x 64 panel, and each
+// 2 x 2 block shrunk to one pixel (shrinkHalf), which smooths its edges.
+inline bool drawsDouble(const EffectInfo& i, int w, int h) { return i.dbl && 4 * w * h <= 128 * 64; }
+// src (2w x 2h) -> dst (w x h): each pixel the average of its 2 x 2 block in linear light, so a thin bright
+// line keeps its brightness instead of going dark at the edges.
+inline void shrinkHalf(const RGB* src, RGB* dst, int w, int h) {
+  static uint16_t lin[256];  // 0..255 -> linear light 0..65535 (gamma 2.2)
+  if (!lin[255]) for (int v = 0; v < 256; v++) lin[v] = (uint16_t)(powf(v / 255.f, 2.2f) * 65535.f + 0.5f);
+  auto back = [](uint32_t l) -> uint8_t {  // linear light -> the nearest 0..255
+    int lo = 0, hi = 255;
+    while (lo < hi) { const int m = (lo + hi + 1) >> 1; if (lin[m] <= l) lo = m; else hi = m - 1; }
+    return (uint8_t)(lo < 255 && lin[lo + 1] - l < l - lin[lo] ? lo + 1 : lo);
+  };
+  const int W2 = 2 * w;
+  for (int y = 0; y < h; y++) {
+    const RGB* a = src + 2 * y * W2; const RGB* b = a + W2; RGB* o = dst + y * w;
+    for (int x = 0; x < w; x++, a += 2, b += 2) {
+      o[x].r = back((lin[a[0].r] + lin[a[1].r] + lin[b[0].r] + lin[b[1].r] + 2) >> 2);
+      o[x].g = back((lin[a[0].g] + lin[a[1].g] + lin[b[0].g] + lin[b[1].g] + 2) >> 2);
+      o[x].b = back((lin[a[0].b] + lin[a[1].b] + lin[b[0].b] + lin[b[1].b] + 2) >> 2);
+    }
+  }
+}
 
 template <class T> EffectInfo effect(const char* id, const char* name) {
   EffectInfo i;

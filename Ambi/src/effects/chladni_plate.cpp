@@ -180,6 +180,7 @@ class Chladni : public Effect {
 }  // namespace fx
 
 FX_REGISTER(chladni, fx::effect<fx::Chladni>("chladni", "Chladni plate")
+    .smoothSmall()
     .group("science", 30)
     .card(R"card(tog2:'Show vibration',tog3:'Smooth lines',cl:['Plate','Plate edge','Sand'],amt:'Sand',amt2:'Time per pattern',amt2Opts:['10 s','15 s','30 s','45 s','1 min','1 min 30 s','2 min','3 min'],pals:[['Brass','#2e1e0e','#f5e4be'],['Steel','#1e222a','#ebf0ff'],['Black and gold','#060504','#ffc85a'],['Blueprint','#040a1e','#78f0ff'],['Copper','#32140c','#ffdcbe'],['Emerald','#041e14','#dcffe6'],['Violet','#180828','#ffdcff'],['Chalk','#141618','#ffffff']])card"));
 

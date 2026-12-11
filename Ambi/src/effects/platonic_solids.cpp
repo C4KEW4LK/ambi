@@ -229,6 +229,7 @@ class Solids : public Effect {
 }  // namespace fx
 
 FX_REGISTER(solids, fx::effect<fx::Solids>("solids", "Platonic solids")
+    .smoothSmall()
     .group("maths", 40)
     .amount(0)
     .amount2(50)

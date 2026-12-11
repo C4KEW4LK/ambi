@@ -82,6 +82,7 @@ class BeatRipples : public Effect {
 }  // namespace fx
 
 FX_REGISTER(beatripples, fx::effect<fx::BeatRipples>("beatripples", "Beat ripples")
+    .smoothSmall()
     .group("sound", 70)
     .amount2(50)
     .fixedSpeed()

@@ -159,6 +159,7 @@ class Cradle : public Effect {
 }  // namespace fx
 
 FX_REGISTER(cradle, fx::effect<fx::Cradle>("cradle", "Newton's cradle")
+    .smoothSmall()
     .group("physics", 70)
     .amount(0)
     .amount2(50)

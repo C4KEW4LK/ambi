@@ -75,6 +75,7 @@ class Tunnel : public Effect {
 }  // namespace fx
 
 FX_REGISTER(tunnel, fx::effect<fx::Tunnel>("tunnel", "Sound tunnel")
+    .smoothSmall()
     .group("sound", 90)
     .amount(40)
     .amount2(50)

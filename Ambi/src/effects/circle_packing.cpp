@@ -127,5 +127,6 @@ class CirclePack : public Effect {
 }  // namespace fx
 
 FX_REGISTER(circlepack, fx::effect<fx::CirclePack>("circlepack", "Circle packing")
+    .smoothSmall()
     .group("maths", 80)
     .card(R"card(tog2:'Outlines only',cl:['Background','Circles','Bright circles'],amt:'Largest circle',amt2:'Gap between circles',pals:[['Rainbow','#ff3c3c','#3cc8ff'],['Ocean','#0a3c8c','#aaebff'],['Ember','#961e00','#ffdc78'],['Pastel','#ffb4c8','#b4dcff'],['Forest','#1e5a28','#dcf08c'],['Violet','#5a1eaa','#ffbef0'],['Sunset','#c8285a','#ffdc82'],['Mono','#46485a','#f5f5fa']])card"));

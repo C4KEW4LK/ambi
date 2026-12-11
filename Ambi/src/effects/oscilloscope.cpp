@@ -96,6 +96,7 @@ class Scope : public Effect {
 }  // namespace fx
 
 FX_REGISTER(scope, fx::effect<fx::Scope>("scope", "Oscilloscope")
+    .smoothSmall()
     .group("sound", 30)
     .amount(0)
     .amount2(25)

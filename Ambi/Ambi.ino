@@ -66,7 +66,7 @@ static const int MAX_PANEL_W = 256;  // whole chain
 // panel a fifth of its light. A 128x64 panel at full white can draw over 6 A: set the supply's rating.
 #define MAX_BRIGHTNESS 255
 #define TARGET_FPS 50
-#define FW_VERSION "1.43.3"
+#define FW_VERSION "1.44.0"
 
 // Buttons on the U8 header (pin 1 = IO45, pin 2 = IO46, pin 3 = 3V3, pin 4 = GND).
 // The board has 10k pull-downs on both, so wire each button between its IO pin and 3V3.
@@ -432,6 +432,8 @@ const int RAINBOW_PAL = CUSTOM_PAL + 1;            // first palette, hues slowly
 const int CYCLE_PAL = CUSTOM_PAL + 2;              // the built-in palettes in turn, cross-faded
 const int NUM_COLOUR_CHOICES = CYCLE_PAL + 1;
 fx::RGB* fadeBuf = nullptr;                        // second drawing during a palette cross-fade
+bool dbl = false;                                  // the effect on screen draws at twice the size (fx::drawsDouble)
+fx::RGB* dblBuf = nullptr;                         // ... into this, 2 LW x 2 LH, then shrinks into the frame
 float colourClock = 0;                             // real seconds, drives rainbow and cycle
 uint8_t customCol[MAX_MODES][9];
 uint8_t customCol4[MAX_MODES][3];  // a fourth custom colour (only some effects use it); own key "custom4"
@@ -784,8 +786,19 @@ void activate(int mode) {
   cycleMs = 0; subIdx = -1; subMs = 0;  // the favourites cycle times each effect from when it comes on
   fxPaused = false;
   if (activeMode >= 0 && activeMode != mode) effects[activeMode]->release();
-  effects[mode]->reset(LW, LH);
+  dbl = fx::drawsDouble(*infos[mode], LW, LH);
+  if (dbl && !dblBuf) dblBuf = (fx::RGB*)malloc(sizeof(fx::RGB) * 128 * 64);  // 4 LW LH is at most that
+  if (!dbl && dblBuf) { free(dblBuf); dblBuf = nullptr; }
+  if (!dblBuf) dbl = false;
+  effects[mode]->reset(dbl ? 2 * LW : LW, dbl ? 2 * LH : LH);
   activeMode = mode;
+}
+
+// The effect draws into out (LW x LH), at twice the size and shrunk when dbl
+void drawEffect(fx::Effect* e, fx::RGB* out, const fx::Params& p) {
+  if (!dbl) { e->draw(out, p); return; }
+  e->draw(dblBuf, p);
+  fx::shrinkHalf(dblBuf, out, LW, LH);
 }
 
 void applyRotation() {
@@ -2742,14 +2755,14 @@ void loop() {
   if (!fxPaused) e->step(dt * speed, p);
   uint32_t tb = micros();
   fx::ditherReset();
-  FX_PROF(11, e->draw(frame, p));
+  FX_PROF(11, drawEffect(e, frame, p));
   if (fadeT > 0.001f) {  // cycle cross-fade: draw again with the next palette and blend
     if (!fadeBuf) fadeBuf = (fx::RGB*)malloc(sizeof(fx::RGB) * PW * PH);
     fx::Params p2 = p;
     p2.palette = palB;
     p2.secondary = true;
     fx::ditherReset();
-    e->draw(fadeBuf, p2);
+    drawEffect(e, fadeBuf, p2);
     const int k = (int)(fadeT * 256.f);
     for (int i = 0; i < LW * LH; i++) {
       fx::RGB& a = frame[i]; const fx::RGB& b = fadeBuf[i];

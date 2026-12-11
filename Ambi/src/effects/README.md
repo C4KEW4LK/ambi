@@ -59,6 +59,7 @@ Settings arrive in `Params`: `amount`, `amount2`, `amount3` (0..1), `flag`, `fla
 | `.fixedSpeed()` | Always runs at 1x (clocks, sound effects). |
 | `.needsInternet()` | Skipped while the panel isn't on your WiFi. |
 | `.turnsOver()` | Turned upside down, it gets `turnOver()` instead of the picture rotating. |
+| `.smoothSmall()` | On small panels (64 x 32 and smaller: a quarter of 128 x 64's pixels at most) it is set up and drawn at twice the width and height, then shrunk, which smooths its edges. For effects of lines and round shapes; not for text, pixel art, single-pixel sparks or extra brightness (`boostMask`). |
 | `.card(...)` | The settings card on the web page (below). |
 
 ## The card
