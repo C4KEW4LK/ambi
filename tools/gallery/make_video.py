@@ -2,9 +2,9 @@
 # like the GIFs) and all.mp4 with every effect in turn and a caption under each. Each is made twice: MP4 (H.264,
 # plays nearly everywhere) and WebM (VP9, for players without H.264, such as VS Code's).
 # usage: make_video.py all.mp4 each_dir [scale] [frames a second]
-import re, subprocess, sys
+import os, re, subprocess, sys
 from PIL import Image, ImageDraw, ImageFont
-W, H = 128, 64
+W, H = int(os.environ.get('GW', 128)), int(os.environ.get('GH', 64))  # panel size, as given to gallery
 out_all, out_dir = sys.argv[1], sys.argv[2]
 S = int(sys.argv[3]) if len(sys.argv) > 3 else 4
 FPS = sys.argv[4] if len(sys.argv) > 4 else '25'

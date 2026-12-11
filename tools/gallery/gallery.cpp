@@ -1,11 +1,11 @@
 // Renders every effect (in the order of the buttons) with its default settings, for the sample GIF.
 // Built with all of Ambi/src/effects/*.cpp: the effects register themselves, as on the board.
-// Writes fNN.rgb (raw 128x64 RGB frames) and labels.txt (name <tab> tab row, one line per effect) in the
+// Writes fNN.rgb (raw RGB frames, 128x64 unless GW / GH say otherwise) and labels.txt (name <tab> tab row, one line per effect) in the
 // current folder. See make_gallery.sh.
 // usage: gallery [warm-up seconds] [frames] [steps per frame] [only this one: index, or effect id]
 // Settings other than the defaults (for make_variants.py), from the environment: A1, A2, A3 (amount,
 // amount2, amount3, 0..100), F1, F2, F3 (flag, flag2, flag3, 0 / 1), PAL (palette, 0..7), GLOBE (the
-// globe's body, 0..7).
+// globe's body, 0..7). GW and GH set the panel size (default 128 x 64).
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -46,7 +46,7 @@ static void fakeAudio(AudioFrame& A, double t, uint32_t& seq) {
   }
 }
 int main(int argc, char** argv) {
-  const int W = 128, H = 64;
+  const int W = getenv("GW") ? atoi(getenv("GW")) : 128, H = getenv("GH") ? atoi(getenv("GH")) : 64;  // panel size
   float warm = argc > 1 ? atof(argv[1]) : 8.f;   // seconds before recording
   int frames = argc > 2 ? atoi(argv[2]) : 25, every = argc > 3 ? atoi(argv[3]) : 4;
   const char* only = argc > 4 ? argv[4] : nullptr;

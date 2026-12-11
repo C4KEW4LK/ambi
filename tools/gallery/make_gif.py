@@ -5,7 +5,7 @@
 #             gallery page (with each effect's sheet of settings, <name>-settings.png, where make_variants.py made one)
 import os, re, sys
 from PIL import Image, ImageDraw, ImageFont
-W, H, CAP = 128, 64, 20
+W, H, CAP = int(os.environ.get('GW', 128)), int(os.environ.get('GH', 64)), 20  # panel size, as given to gallery
 out_all, out_dir = sys.argv[1], sys.argv[2]
 S = int(sys.argv[3]) if len(sys.argv) > 3 else 2
 DUR = int(sys.argv[4]) if len(sys.argv) > 4 else 80
