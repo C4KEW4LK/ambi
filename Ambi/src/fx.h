@@ -308,6 +308,7 @@ inline void tinyText(RGB* out, int W, int H, int x, int y, const char* s, Col c,
     else if (ch == '-') g = "000000111000000";
     else if (ch == '.') g = "000000000000010";
     else if (ch == '/') g = "001001010100100";
+    else if (ch == '*') g = "000101010101000";
     if (!g) continue;
     for (int k = 0; k < 15; k++)
       if (g[k] == '1') blendPx(out, W, H, x + k % 3, y + k / 3, c, a);

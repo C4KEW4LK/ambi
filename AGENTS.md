@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Notes for coding agents working on Ambi: ESP32-S3 firmware for a 128 x 64 HUB75 LED panel showing about 80 effects, controlled from a web page served by the board. User-facing documentation is in `Ambi/README.md`.
+Notes for coding agents working on Ambi: ESP32-S3 firmware for a 128 x 64 HUB75 LED panel showing about 95 effects, controlled from a web page served by the board. User-facing documentation is in `Ambi/README.md`.
 
 The project was called LavaPanel until December 2026; the outer folder is still `lavapanel`. Settings on the board are stored under the name `ambi` (`PREFS_NS`). `movePrefs()` carries the WiFi and panel settings over from the old `lavapanel` name once.
 
@@ -33,7 +33,7 @@ There is **no git** in this folder. Copy the sources somewhere safe before editi
 
 ## Saved settings
 
-Settings are stored per effect slot, in arrays sized `MAX_MODES` (96 effects at most). The saved table `slots` maps effect ids to slots, so adding or removing an effect file keeps every other effect's settings; a new effect starts from its `FX_REGISTER` defaults. So **never change an effect's id**. If you add choices to an existing dropdown, add them at the end so saved choices keep their meaning. When behaviour changes, bump `FW_VERSION`.
+Settings are stored per effect slot, in arrays sized `MAX_MODES` (128 effects at most; until 1.45 it was 96, and `loadOldSettings`/`loadSlotArray` read settings saved in the old size). The saved table `slots` maps effect ids to slots, so adding or removing an effect file keeps every other effect's settings; a new effect starts from its `FX_REGISTER` defaults. So **never change an effect's id**. If you add choices to an existing dropdown, add them at the end so saved choices keep their meaning. When behaviour changes, bump `FW_VERSION`.
 
 ## User preferences
 

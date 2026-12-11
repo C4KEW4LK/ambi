@@ -16,14 +16,14 @@ def rgb565(path, name, sat=1.0, bright=1.0):
     vals = []
     for r, g, b in im.getdata():
         vals.append(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3))
-    out.append(f"static const uint16_t {name}[{TW*TH}] = {{")
+    out.append(f"inline const uint16_t {name}[{TW*TH}] = {{")
     for i in range(0, len(vals), 32): out.append("  " + ",".join(f"0x{v:04x}" for v in vals[i:i+32]) + ",")
     out.append("};"); out.append("")
 def l8(path, name, contrast=1.0):
     im = Image.open(path).convert("L").resize((TW, TH), Image.LANCZOS)
     if contrast != 1.0: im = ImageEnhance.Contrast(im).enhance(contrast)
     vals = list(im.getdata())
-    out.append(f"static const uint8_t {name}[{TW*TH}] = {{")
+    out.append(f"inline const uint8_t {name}[{TW*TH}] = {{")
     for i in range(0, len(vals), 48): out.append("  " + ",".join(str(v) for v in vals[i:i+48]) + ",")
     out.append("};"); out.append("")
 def lights(path, name):
@@ -33,7 +33,7 @@ def lights(path, name):
     im = im.resize((TW, TH), Image.BOX)
     peak = max(im.getdata()) or 1
     vals = [min(255, int(255 * (v / peak) ** 0.7 + 0.5)) if v else 0 for v in im.getdata()]
-    out.append(f"static const uint8_t {name}[{TW*TH}] = {{")
+    out.append(f"inline const uint8_t {name}[{TW*TH}] = {{")
     for i in range(0, len(vals), 48): out.append("  " + ",".join(str(v) for v in vals[i:i+48]) + ",")
     out.append("};"); out.append("")
 rgb565("earth.img", "MAP_EARTH", sat=1.25)

@@ -66,7 +66,7 @@ static const int MAX_PANEL_W = 256;  // whole chain
 // panel a fifth of its light. A 128x64 panel at full white can draw over 6 A: set the supply's rating.
 #define MAX_BRIGHTNESS 255
 #define TARGET_FPS 50
-#define FW_VERSION "1.44.0"
+#define FW_VERSION "1.45.0"
 
 // Buttons on the U8 header (pin 1 = IO45, pin 2 = IO46, pin 3 = 3V3, pin 4 = GND).
 // The board has 10k pull-downs on both, so wire each button between its IO pin and 3V3.
@@ -187,7 +187,8 @@ void* fxFastCalloc(size_t n, size_t size) {
 // Settings are stored per position ("slot"): slotIds says which effect has which slot. It is saved
 // ("slots"), so an effect keeps its settings when others are added or taken away; a new effect takes the
 // next free slot.
-#define MAX_MODES 96
+#define MAX_MODES 128
+#define OLD_MAX_MODES 96  // before 1.45: settings saved with this many slots are moved over by loadSettings()
 fx::Effect* effects[MAX_MODES];            // by slot, once loadSettings() has settled the layout
 const fx::EffectInfo* infos[MAX_MODES];
 int NUM_MODES = 0;
@@ -261,18 +262,18 @@ bool boostOnTop = false, pushFlashOnTop = false;  // ... and its way (see ringBu
 std::atomic<int> wantBrightness{-1};   // brightness for the sender to apply (-1 = nothing pending)
 volatile uint32_t pushUs = 0;       // how long the last send took
 
-struct Settings {
+template <int N> struct SettingsT {  // N: effect slots (MAX_MODES; OLD_MAX_MODES for settings saved before 1.45)
   bool on = true;
   uint8_t mode = 0;          // effect slot (index into effects[])
   uint8_t brightness = 60;   // 0-100 %
   uint8_t rotation = 0;      // 0..3, 0 = horizontal 128x64, 1 = vertical
-  uint8_t palette[MAX_MODES] = {0};
-  uint8_t amount[MAX_MODES];
-  uint8_t speed[MAX_MODES];     // 50 = normal
-  uint8_t amount2[MAX_MODES];   // second slider (only some effects)
-  uint8_t flag[MAX_MODES];      // on / off option (only some effects: settled snow / leaves)
-  uint8_t flag2[MAX_MODES];     // a second on / off option (Voronoi: borders only)
-  uint8_t react[MAX_MODES];     // React to sound (the microphones push the speed and brightness)
+  uint8_t palette[N] = {0};
+  uint8_t amount[N];
+  uint8_t speed[N];     // 50 = normal
+  uint8_t amount2[N];   // second slider (only some effects)
+  uint8_t flag[N];      // on / off option (only some effects: settled snow / leaves)
+  uint8_t flag2[N];     // a second on / off option (Voronoi: borders only)
+  uint8_t react[N];     // React to sound (the microphones push the speed and brightness)
   // clock overlay
   uint8_t clockOn = 0, clock24 = 1, clockPos = 0, clockSize = 0, clockBright = 70;  // clockPos: see ClockStyle (9 places)
   uint8_t clockFont = 1;        // 0 pixel, 1 smooth bold, 2 smooth regular, 3 smooth mono
@@ -284,12 +285,38 @@ struct Settings {
   uint8_t tz = 0;               // index into TIMEZONES
   uint8_t autoRotate = 1;       // follow the IMU (not while the tilt tank is showing)
   fx::GlobeSettings globe;      // Globe: body, per-body settings, cycle time (no colour choices)
-  Settings() {
+  SettingsT() {
     memset(amount, 50, sizeof(amount)); memset(speed, 50, sizeof(speed)); memset(amount2, 30, sizeof(amount2)); memset(flag, 0, sizeof(flag));
     memset(flag2, 0, sizeof(flag2)); memset(react, 0, sizeof(react));
     // each effect's own defaults: defaultEffectSettings(), from its FX_REGISTER
   }
-} cfg;
+};
+using Settings = SettingsT<MAX_MODES>;
+Settings cfg;
+// Settings saved with OLD_MAX_MODES slots: the same fields with shorter arrays. Copies them into cfg (the
+// slots past them keep their defaults) and says whether there were any.
+bool loadOldSettings(Preferences& pr) {
+  using Old = SettingsT<OLD_MAX_MODES>;
+  if (pr.getBytesLength("cfg") != sizeof(Old)) return false;
+  Old* o = new Old();
+  pr.getBytes("cfg", o, sizeof(Old));
+  cfg.on = o->on; cfg.mode = o->mode; cfg.brightness = o->brightness; cfg.rotation = o->rotation;
+  memcpy(cfg.palette, o->palette, OLD_MAX_MODES); memcpy(cfg.amount, o->amount, OLD_MAX_MODES);
+  memcpy(cfg.speed, o->speed, OLD_MAX_MODES); memcpy(cfg.amount2, o->amount2, OLD_MAX_MODES);
+  memcpy(cfg.flag, o->flag, OLD_MAX_MODES); memcpy(cfg.flag2, o->flag2, OLD_MAX_MODES); memcpy(cfg.react, o->react, OLD_MAX_MODES);
+  cfg.clockOn = o->clockOn; cfg.clock24 = o->clock24; cfg.clockPos = o->clockPos; cfg.clockSize = o->clockSize;
+  cfg.clockBright = o->clockBright; cfg.clockFont = o->clockFont; cfg.clockStack = o->clockStack;
+  cfg.clockBlink = o->clockBlink; cfg.clockAmPm = o->clockAmPm; cfg.clockBorder = o->clockBorder;
+  memcpy(cfg.clockCol, o->clockCol, 3); memcpy(cfg.clockEdge, o->clockEdge, 3);
+  cfg.tz = o->tz; cfg.autoRotate = o->autoRotate; cfg.globe = o->globe;
+  delete o;
+  return true;
+}
+// A per-effect array kept under its own key, saved with MAX_MODES or OLD_MAX_MODES slots of `each` bytes
+void loadSlotArray(Preferences& pr, const char* key, void* dst, size_t each) {
+  const size_t n = pr.getBytesLength(key);
+  if (n == each * MAX_MODES || n == each * OLD_MAX_MODES) pr.getBytes(key, dst, n);
+}
 
 // Hardware settings: applied at boot (the page reboots the board after changing them)
 struct HwSettings {
@@ -685,16 +712,17 @@ void loadSettings() {
   defaultEffectSettings(); defaultAmount3(); defaultFlag3(); defaultSubCycles(); defaultCustom();
   if (numSlots) {  // (no layout: a fresh panel, every effect at its defaults)
     if (prefs.getBytesLength("cfg") == sizeof(Settings)) prefs.getBytes("cfg", &cfg, sizeof(Settings));
+    else loadOldSettings(prefs);
     // saved with fewer built-in palettes (4 before 1.28): Custom / Rainbow / Cycle move up past the new ones
     const int np = prefs.getUChar("npal", 4);
     if (np != fx::Effect::NUM_PALETTES)
       for (uint8_t& v : cfg.palette) if (v >= np) v = (uint8_t)min(v + fx::Effect::NUM_PALETTES - np, NUM_COLOUR_CHOICES - 1);
-    if (prefs.getBytesLength("favs") == sizeof(favTime)) prefs.getBytes("favs", favTime, sizeof(favTime));
-    if (prefs.getBytesLength("subc") == sizeof(subCyc)) prefs.getBytes("subc", subCyc, sizeof(subCyc));
-    if (prefs.getBytesLength("amt3") == sizeof(amount3)) prefs.getBytes("amt3", amount3, sizeof(amount3));
-    if (prefs.getBytesLength("flag3") == sizeof(flag3)) prefs.getBytes("flag3", flag3, sizeof(flag3));
-    if (prefs.getBytesLength("custom") == sizeof(customCol)) prefs.getBytes("custom", customCol, sizeof(customCol));
-    if (prefs.getBytesLength("custom4") == sizeof(customCol4)) prefs.getBytes("custom4", customCol4, sizeof(customCol4));
+    loadSlotArray(prefs, "favs", favTime, sizeof(favTime[0]));
+    loadSlotArray(prefs, "subc", subCyc, sizeof(subCyc[0]));
+    loadSlotArray(prefs, "amt3", amount3, sizeof(amount3[0]));
+    loadSlotArray(prefs, "flag3", flag3, sizeof(flag3[0]));
+    loadSlotArray(prefs, "custom", customCol, sizeof(customCol[0]));
+    loadSlotArray(prefs, "custom4", customCol4, sizeof(customCol4[0]));
   }
   size_t hwLen = prefs.getBytesLength("hw");  // older firmware stored a shorter struct: keep its fields
   if (hwLen > 0 && hwLen <= sizeof(HwSettings)) prefs.getBytes("hw", &hw, hwLen);
