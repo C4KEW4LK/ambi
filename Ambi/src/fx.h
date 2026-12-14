@@ -274,6 +274,7 @@ inline float fsin(float x) {
   t -= floorf(t / 1024.f) * 1024.f;
   int i = (int)t;
   float f = t - i;
+  i &= 1023;  // rounding can leave t at exactly 1024 (the same angle as 0): tab[i + 1] would read past the end
   return tab[i] + (tab[i + 1] - tab[i]) * f;
 }
 inline float fcos(float x) { return fsin(x + 1.5707963f); }
