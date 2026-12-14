@@ -66,7 +66,7 @@ static const int MAX_PANEL_W = 256;  // whole chain
 // panel a fifth of its light. A 128x64 panel at full white can draw over 6 A: set the supply's rating.
 #define MAX_BRIGHTNESS 255
 #define TARGET_FPS 50
-#define FW_VERSION "1.48.0"
+#define FW_VERSION "1.48.1"
 
 // Buttons on the U8 header (pin 1 = IO45, pin 2 = IO46, pin 3 = 3V3, pin 4 = GND).
 // The board has 10k pull-downs on both, so wire each button between its IO pin and 3V3.
@@ -212,13 +212,20 @@ bool fixedSpeed(int m) { return infos[m]->fixed; }        // 1x whatever the spe
 // Build every registered effect. Effects that do little work a frame but hold a lot of data (particles,
 // drops, lights...: registered with .psram()) go in PSRAM, so the internal RAM (which the panel buffers,
 // WiFi and the busy effects need) keeps about 50 KB more free; the rest in internal RAM (faster). Only the
-// effect on screen holds its buffers; these are just the objects.
+// effect on screen holds its buffers; these are just the objects. Every effect's object exists all the
+// time, so any object over INTERNAL_FX_MAX also goes in PSRAM: with 1.48's 100 effects the objects alone
+// left too little internal RAM for the panel buffers and the panel didn't start. Busy buffers an effect
+// allocates for itself still come from fxFastCalloc (internal RAM while there is room).
+const size_t INTERNAL_FX_MAX = 1024;
+size_t fxInternalBytes = 0, fxPsramBytes = 0;  // for /api/diag
 void registerEffects() {
   for (fx::Registered* r = fx::Registered::head(); r; r = r->next) {
     if (numReg >= MAX_MODES) { Serial.printf("Too many effects: %s left out (MAX_MODES %d)\n", r->info.id, MAX_MODES); continue; }
     const fx::EffectInfo& i = r->info;
     if (fx::findRegistered(i.id) != &i) { Serial.printf("Two effects with the id %s: one left out\n", i.id); continue; }
-    void* m = i.inPsram ? heap_caps_malloc(i.size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+    const bool psram = i.inPsram || i.size > INTERNAL_FX_MAX;
+    (psram ? fxPsramBytes : fxInternalBytes) += i.size;
+    void* m = psram ? heap_caps_malloc(i.size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
                         : heap_caps_malloc(i.size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     if (!m) m = malloc(i.size);
     if (!m) { Serial.printf("No memory for effect %s\n", i.id); continue; }
@@ -1838,6 +1845,7 @@ String diagJson() {
        ",\"sketch\":" + String(ESP.getSketchSize() / 1024) + ",\"sketchFree\":" + String(ESP.getFreeSketchSpace() / 1024) + "}";
   s += ",\"ram\":{\"free\":" + String(ESP.getFreeHeap() / 1024) + ",\"min\":" + String(ESP.getMinFreeHeap() / 1024) +
        ",\"biggest\":" + String(ESP.getMaxAllocHeap() / 1024) + ",\"beforePanel\":" + String(ramBeforePanel) +
+       ",\"fxObjects\":" + String(fxInternalBytes / 1024) + ",\"fxObjectsPsram\":" + String(fxPsramBytes / 1024) +
        ",\"loopStack\":" + String(uxTaskGetStackHighWaterMark(nullptr)) + "}";
   s += ",\"psram\":{\"size\":" + String(ESP.getPsramSize() / 1024) + ",\"free\":" + String(ESP.getFreePsram() / 1024) +
        ",\"min\":" + String(ESP.getMinFreePsram() / 1024) + ",\"biggest\":" + String(ESP.getMaxAllocPsram() / 1024) + "}";
