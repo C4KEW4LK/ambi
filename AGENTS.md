@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Notes for coding agents working on Ambi: ESP32-S3 firmware for a 128 x 64 HUB75 LED panel showing about 95 effects, controlled from a web page served by the board. User-facing documentation is in `Ambi/README.md`.
+Notes for coding agents working on Ambi: ESP32-S3 firmware for a 128 x 64 HUB75 LED panel showing about 117 effects, controlled from a web page served by the board. User-facing documentation is in `Ambi/README.md`.
 
 The project was called LavaPanel until December 2026; the outer folder is still `lavapanel`. Settings on the board are stored under the name `ambi` (`PREFS_NS`). `movePrefs()` carries the WiFi and panel settings over from the old `lavapanel` name once.
 

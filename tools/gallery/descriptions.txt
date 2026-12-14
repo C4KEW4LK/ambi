@@ -5,6 +5,7 @@ Candles	A row of candles with wavering flames that the draught bends, slowly bur
 Embers	Glowing sparks drifting up from a fire below.
 Campfire	A campfire at night: flames, smoke, embers, stars and a passing comet.
 Synthwave road	A striped sun setting over a neon grid road.
+Neon sign	Your message as glowing, flickering neon tubes on a brick wall.
 Mood light	Plain light for a room: one colour, a gradient, or colours slowly drifting.
 Scanner bar	Bars sweeping back and forth, each leaving a fading tail.
 Disco floor	Light-up tiles changing on every beat, in patterns or at random.
@@ -47,6 +48,7 @@ Hourglass	Sand trickling through an hourglass that turns itself over.
 Sandfall	Sand pouring through the gap in a V-shaped shelf and piling up.
 Sand art	Layers of coloured sand building up in a bottle.
 Sand drawing	A steel ball drawing spirals and rose curves in raked sand, then a rake sweeping it smooth.
+Ant farm	Ants digging branching tunnels and chambers, carrying each grain up to a mound.
 Zen garden	A rake drawing lines through the sand and ripples round the rocks and lanterns.
 Lawn mowing	A mower cutting stripes, checks or a spiral into long grass, or a snow blower clearing snow.
 Pendulum wave	A pendulum wave: pendulums of different lengths swinging in and out of step.
@@ -65,6 +67,7 @@ Moire	Two patterns of fine lines moving over each other, making large ghostly ba
 Quasicrystal	Waves at five or more angles adding up into patterns that never repeat.
 Crystal domains	Crystals growing until they meet along straight borders, or ice freezing in feathery dendrites.
 Reaction-diffusion	Two chemicals reacting into coral, dividing cells, worms, mazes or spots.
+Predator and prey	Rabbits and foxes rising and crashing in turn across a meadow, with a graph of both.
 Slime mould	Thousands of agents laying scent trails that grow into networks of veins.
 Crystal growth	Snowflakes, coral and frost growing outwards.
 Flow field	Streams of particles following an invisible, shifting current.
@@ -101,6 +104,9 @@ Sound tunnel	Rings shaped by the spectrum flying towards you.
 Pitch trail	The note you sing, hum or whistle drawn on a piano roll, with its name.
 Stereo field	Left against right, as on a studio phase scope.
 Word clock	The time spelled out in words: IT IS TWENTY PAST SEVEN.
+Orrery	The planets round the Sun where they really are today.
+Pong clock	Two paddles rally a ball, and the score is the time.
+Countdown	Days, hours and minutes to a date you choose.
 Analogue clock	A clock face with smooth hands, in eight styles from railway to Roman numerals.
 Digital clock	The time on nixie tubes, flip cards or a 7-segment display.
 World map	The Earth by day and night, lit where the sun really is, with city lights and the sun and moon.

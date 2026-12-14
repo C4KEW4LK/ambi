@@ -4,21 +4,33 @@ Each one as it starts out, with its default settings: a 5 second clip (GIF, and 
 
 ## Contents
 
-- **[Glow and light](#glow-and-light)**: [Lava lamp](#lava-lamp), [Fire](#fire), [Candles](#candles), [Embers](#embers), [Fireflies](#fireflies), [Bokeh](#bokeh), [Plasma](#plasma), [Pool light](#pool-light)
-- **[Water](#water)**: [Wave machine](#wave-machine), [Beach](#beach), [Open sea](#open-sea), [Ocean from above](#ocean-from-above), [Rain on a window](#rain-on-a-window), [Rain on a pond](#rain-on-a-pond), [Ink in water](#ink-in-water), [Tilt tank](#tilt-tank)
+- **[Glow and light](#glow-and-light)**: [Mood light](#mood-light), [Lava lamp](#lava-lamp), [Fire](#fire), [Campfire](#campfire), [Candles](#candles), [Embers](#embers), [Fireflies](#fireflies), [Bokeh](#bokeh), [Plasma](#plasma), [Pool light](#pool-light), [Synthwave road](#synthwave-road), [Blinking lights](#blinking-lights), [Perimeter chase](#perimeter-chase), [Scanner bar](#scanner-bar), [Disco floor](#disco-floor), [Disco ball](#disco-ball), [Mirror ball](#mirror-ball), [Confetti](#confetti), [Neon sign](#neon-sign)
+- **[Water](#water)**: [Wave machine](#wave-machine), [Beach](#beach), [Open sea](#open-sea), [Ocean from above](#ocean-from-above), [Jellyfish](#jellyfish), [Rain on a window](#rain-on-a-window), [Rain on a pond](#rain-on-a-pond), [Ink in water](#ink-in-water), [Tilt tank](#tilt-tank)
 - **[Sky and space](#sky-and-space)**: [Aurora](#aurora), [Arctic night](#arctic-night), [Night sky](#night-sky), [Starfield](#starfield), [Galaxy](#galaxy), [Orbits](#orbits), [Planets](#planets), [Sunset clouds](#sunset-clouds), [Thunderstorm](#thunderstorm), [Fireworks](#fireworks)
-- **[Nature and seasons](#nature-and-seasons)**: [Snowfall](#snowfall), [Snow globe](#snow-globe), [Christmas tree](#christmas-tree), [Falling leaves](#falling-leaves), [Grass](#grass), [Murmuration](#murmuration)
+- **[Nature and seasons](#nature-and-seasons)**: [Snowfall](#snowfall), [Snow globe](#snow-globe), [Christmas tree](#christmas-tree), [Falling leaves](#falling-leaves), [Grass](#grass), [Murmuration](#murmuration), [Zen garden](#zen-garden), [Lawn mowing](#lawn-mowing), [Voxel landscape](#voxel-landscape), [Ant farm](#ant-farm)
 - **[Physics toys](#physics-toys)**: [Hourglass](#hourglass), [Sandfall](#sandfall), [Sand art](#sand-art), [Sand drawing](#sand-drawing), [Pendulum wave](#pendulum-wave), [Double pendulum](#double-pendulum), [Newton's cradle](#newtons-cradle), [Galton board](#galton-board), [Bouncing balls](#bouncing-balls), [Bouncing logo](#bouncing-logo), [Dominoes](#dominoes)
-- **[Science](#science)**: [Vortex street](#vortex-street), [Wind tunnel](#wind-tunnel), [Ripple tank](#ripple-tank), [Chladni plate](#chladni-plate), [Reaction-diffusion](#reaction-diffusion), [Slime mould](#slime-mould), [Crystal growth](#crystal-growth), [Flow field](#flow-field), [Strange attractors](#strange-attractors)
-- **[Maths and patterns](#maths-and-patterns)**: [Fractal zoom](#fractal-zoom), [Kaleidoscope](#kaleidoscope), [Lissajous figures](#lissajous-figures), [Platonic solids](#platonic-solids), [Space-filling curves](#space-filling-curves), [Voronoi](#voronoi), [Voronoi growth](#voronoi-growth), [Circle packing](#circle-packing), [Truchet tiles](#truchet-tiles)
-- **[Computers and games](#computers-and-games)**: [Digital rain](#digital-rain), [Game of Life](#game-of-life), [Cellular automata](#cellular-automata), [Sorting algorithms](#sorting-algorithms), [Maze mouse](#maze-mouse), [Maze generator](#maze-generator), [Arcade](#arcade)
+- **[Science](#science)**: [Vortex street](#vortex-street), [Wind tunnel](#wind-tunnel), [Ripple tank](#ripple-tank), [Chladni plate](#chladni-plate), [Reaction-diffusion](#reaction-diffusion), [Slime mould](#slime-mould), [Crystal growth](#crystal-growth), [Crystal domains](#crystal-domains), [Flow field](#flow-field), [Strange attractors](#strange-attractors), [Radar sweep](#radar-sweep), [Predator and prey](#predator-and-prey)
+- **[Maths and patterns](#maths-and-patterns)**: [Fractal zoom](#fractal-zoom), [Kaleidoscope](#kaleidoscope), [Lissajous figures](#lissajous-figures), [Platonic solids](#platonic-solids), [Space-filling curves](#space-filling-curves), [Voronoi](#voronoi), [Voronoi growth](#voronoi-growth), [Circle packing](#circle-packing), [Truchet tiles](#truchet-tiles), [Quasicrystal](#quasicrystal), [Hypnotic spiral](#hypnotic-spiral), [Moire](#moire)
+- **[Computers and games](#computers-and-games)**: [Digital rain](#digital-rain), [Game of Life](#game-of-life), [Cellular automata](#cellular-automata), [Sorting algorithms](#sorting-algorithms), [Maze mouse](#maze-mouse), [Maze generator](#maze-generator), [Pathfinding](#pathfinding), [Arcade](#arcade), [Demoscene tunnel](#demoscene-tunnel), [Scrolling message](#scrolling-message)
 - **[Sound (needs the microphone)](#sound-needs-the-microphone)**: [Spectrum](#spectrum), [Spectrogram](#spectrogram), [Oscilloscope](#oscilloscope), [Spectrum ring](#spectrum-ring), [Ridge lines](#ridge-lines), [VU meters](#vu-meters), [Beat ripples](#beat-ripples), [Spark fountain](#spark-fountain), [Sound tunnel](#sound-tunnel), [Pitch trail](#pitch-trail), [Stereo field](#stereo-field)
-- **[Clocks](#clocks)**: [Word clock](#word-clock), [Day and night sky](#day-and-night-sky), [Binary clock](#binary-clock), [Timer](#timer)
+- **[Clocks](#clocks)**: [Analogue clock](#analogue-clock), [Digital clock](#digital-clock), [Word clock](#word-clock), [Day and night sky](#day-and-night-sky), [World map](#world-map), [Binary clock](#binary-clock), [Timer](#timer), [Orrery](#orrery), [Pong clock](#pong-clock), [Sunrise alarm](#sunrise-alarm), [Countdown](#countdown)
 - **[Needs internet](#needs-internet)**: [Weather](#weather)
 - **[Panel test](#panel-test)**: [Test pattern](#test-pattern)
 
 
 ## Glow and light
+
+### Mood light
+
+Plain light for a room: one colour, a gradient, or colours slowly drifting. Video: [mp4](mood-light.mp4), [webm](mood-light.webm).
+
+![Mood light](mood-light.gif)
+
+<details><summary>Every setting</summary>
+
+![Mood light: every setting](mood-light-settings.png)
+
+</details>
 
 ### Lava lamp
 
@@ -41,6 +53,18 @@ Flickering flames rising from a bed of embers. Video: [mp4](fire.mp4), [webm](fi
 <details><summary>Every setting</summary>
 
 ![Fire: every setting](fire-settings.png)
+
+</details>
+
+### Campfire
+
+A campfire at night: flames, smoke, embers, stars and a passing comet. Video: [mp4](campfire.mp4), [webm](campfire.webm).
+
+![Campfire](campfire.gif)
+
+<details><summary>Every setting</summary>
+
+![Campfire: every setting](campfire-settings.png)
 
 </details>
 
@@ -116,6 +140,114 @@ The rippling light patterns on the floor of a swimming pool. Video: [mp4](pool-l
 
 </details>
 
+### Synthwave road
+
+A striped sun setting over a neon grid road. Video: [mp4](synthwave-road.mp4), [webm](synthwave-road.webm).
+
+![Synthwave road](synthwave-road.gif)
+
+<details><summary>Every setting</summary>
+
+![Synthwave road: every setting](synthwave-road-settings.png)
+
+</details>
+
+### Blinking lights
+
+A grid of lights blinking on and off at random, in a few colours or every colour. Video: [mp4](blinking-lights.mp4), [webm](blinking-lights.webm).
+
+![Blinking lights](blinking-lights.gif)
+
+<details><summary>Every setting</summary>
+
+![Blinking lights: every setting](blinking-lights-settings.png)
+
+</details>
+
+### Perimeter chase
+
+Colour running round the edge of the panel, a spinning rainbow, stripes, chase lights or comets, in rings that can fill it to the centre. Video: [mp4](perimeter-chase.mp4), [webm](perimeter-chase.webm).
+
+![Perimeter chase](perimeter-chase.gif)
+
+<details><summary>Every setting</summary>
+
+![Perimeter chase: every setting](perimeter-chase-settings.png)
+
+</details>
+
+### Scanner bar
+
+Bars sweeping back and forth, each leaving a fading tail. Video: [mp4](scanner-bar.mp4), [webm](scanner-bar.webm).
+
+![Scanner bar](scanner-bar.gif)
+
+<details><summary>Every setting</summary>
+
+![Scanner bar: every setting](scanner-bar-settings.png)
+
+</details>
+
+### Disco floor
+
+Light-up tiles changing on every beat, in patterns or at random. Video: [mp4](disco-floor.mp4), [webm](disco-floor.webm).
+
+![Disco floor](disco-floor.gif)
+
+<details><summary>Every setting</summary>
+
+![Disco floor: every setting](disco-floor-settings.png)
+
+</details>
+
+### Disco ball
+
+A close-up disco ball, its tiles flashing in coloured spotlights. Video: [mp4](disco-ball.mp4), [webm](disco-ball.webm).
+
+![Disco ball](disco-ball.gif)
+
+<details><summary>Every setting</summary>
+
+![Disco ball: every setting](disco-ball-settings.png)
+
+</details>
+
+### Mirror ball
+
+A turning mirror ball throwing spots of light round a dark room. Video: [mp4](mirror-ball.mp4), [webm](mirror-ball.webm).
+
+![Mirror ball](mirror-ball.gif)
+
+<details><summary>Every setting</summary>
+
+![Mirror ball: every setting](mirror-ball-settings.png)
+
+</details>
+
+### Confetti
+
+Confetti bursting out and fluttering down, turning over as it falls. Video: [mp4](confetti.mp4), [webm](confetti.webm).
+
+![Confetti](confetti.gif)
+
+<details><summary>Every setting</summary>
+
+![Confetti: every setting](confetti-settings.png)
+
+</details>
+
+### Neon sign
+
+Your message as glowing, flickering neon tubes on a brick wall. Video: [mp4](neon-sign.mp4), [webm](neon-sign.webm).
+
+![Neon sign](neon-sign.gif)
+
+<details><summary>Every setting</summary>
+
+![Neon sign: every setting](neon-sign-settings.png)
+
+</details>
+
 
 ## Water
 
@@ -164,6 +296,18 @@ The sea seen straight down as from a plane, or as an isometric block with its si
 <details><summary>Every setting</summary>
 
 ![Ocean from above: every setting](ocean-from-above-settings.png)
+
+</details>
+
+### Jellyfish
+
+Jellyfish of every size drifting and pulsing, trailing their tentacles. Video: [mp4](jellyfish.mp4), [webm](jellyfish.webm).
+
+![Jellyfish](jellyfish.gif)
+
+<details><summary>Every setting</summary>
+
+![Jellyfish: every setting](jellyfish-settings.png)
 
 </details>
 
@@ -413,6 +557,54 @@ A flock of starlings swirling at dusk, with an optional falcon. Video: [mp4](mur
 
 </details>
 
+### Zen garden
+
+A rake drawing lines through the sand and ripples round the rocks and lanterns. Video: [mp4](zen-garden.mp4), [webm](zen-garden.webm).
+
+![Zen garden](zen-garden.gif)
+
+<details><summary>Every setting</summary>
+
+![Zen garden: every setting](zen-garden-settings.png)
+
+</details>
+
+### Lawn mowing
+
+A mower cutting stripes, checks or a spiral into long grass, or a snow blower clearing snow. Video: [mp4](lawn-mowing.mp4), [webm](lawn-mowing.webm).
+
+![Lawn mowing](lawn-mowing.gif)
+
+<details><summary>Every setting</summary>
+
+![Lawn mowing: every setting](lawn-mowing-settings.png)
+
+</details>
+
+### Voxel landscape
+
+A slow flight over an endless landscape, on Earth or on stranger worlds. Video: [mp4](voxel-landscape.mp4), [webm](voxel-landscape.webm).
+
+![Voxel landscape](voxel-landscape.gif)
+
+<details><summary>Every setting</summary>
+
+![Voxel landscape: every setting](voxel-landscape-settings.png)
+
+</details>
+
+### Ant farm
+
+Ants digging branching tunnels and chambers, carrying each grain up to a mound. Video: [mp4](ant-farm.mp4), [webm](ant-farm.webm).
+
+![Ant farm](ant-farm.gif)
+
+<details><summary>Every setting</summary>
+
+![Ant farm: every setting](ant-farm-settings.png)
+
+</details>
+
 
 ## Physics toys
 
@@ -635,6 +827,18 @@ Snowflakes, coral and frost growing outwards. Video: [mp4](crystal-growth.mp4), 
 
 </details>
 
+### Crystal domains
+
+Crystals growing until they meet along straight borders, or ice freezing in feathery dendrites. Video: [mp4](crystal-domains.mp4), [webm](crystal-domains.webm).
+
+![Crystal domains](crystal-domains.gif)
+
+<details><summary>Every setting</summary>
+
+![Crystal domains: every setting](crystal-domains-settings.png)
+
+</details>
+
 ### Flow field
 
 Streams of particles following an invisible, shifting current. Video: [mp4](flow-field.mp4), [webm](flow-field.webm).
@@ -656,6 +860,30 @@ Lorenz, Aizawa, Thomas and other chaotic systems as glowing threads turning in 3
 <details><summary>Every setting</summary>
 
 ![Strange attractors: every setting](strange-attractors-settings.png)
+
+</details>
+
+### Radar sweep
+
+A radar screen: a turning beam lighting up moving blips. Video: [mp4](radar-sweep.mp4), [webm](radar-sweep.webm).
+
+![Radar sweep](radar-sweep.gif)
+
+<details><summary>Every setting</summary>
+
+![Radar sweep: every setting](radar-sweep-settings.png)
+
+</details>
+
+### Predator and prey
+
+Rabbits and foxes rising and crashing in turn across a meadow, with a graph of both. Video: [mp4](predator-and-prey.mp4), [webm](predator-and-prey.webm).
+
+![Predator and prey](predator-and-prey.gif)
+
+<details><summary>Every setting</summary>
+
+![Predator and prey: every setting](predator-and-prey-settings.png)
 
 </details>
 
@@ -770,6 +998,42 @@ Tiles that turn and re-route the paths running across them. Video: [mp4](truchet
 
 </details>
 
+### Quasicrystal
+
+Waves at five or more angles adding up into patterns that never repeat. Video: [mp4](quasicrystal.mp4), [webm](quasicrystal.webm).
+
+![Quasicrystal](quasicrystal.gif)
+
+<details><summary>Every setting</summary>
+
+![Quasicrystal: every setting](quasicrystal-settings.png)
+
+</details>
+
+### Hypnotic spiral
+
+A spinning spiral, pinwheel or rings of stripes. Video: [mp4](hypnotic-spiral.mp4), [webm](hypnotic-spiral.webm).
+
+![Hypnotic spiral](hypnotic-spiral.gif)
+
+<details><summary>Every setting</summary>
+
+![Hypnotic spiral: every setting](hypnotic-spiral-settings.png)
+
+</details>
+
+### Moire
+
+Two patterns of fine lines moving over each other, making large ghostly bands. Video: [mp4](moire.mp4), [webm](moire.webm).
+
+![Moire](moire.gif)
+
+<details><summary>Every setting</summary>
+
+![Moire: every setting](moire-settings.png)
+
+</details>
+
 
 ## Computers and games
 
@@ -845,6 +1109,18 @@ Mazes built step by step by ten different algorithms, then solved. Video: [mp4](
 
 </details>
 
+### Pathfinding
+
+A*, Dijkstra, breadth-first and greedy searches finding a way across a map. Video: [mp4](pathfinding.mp4), [webm](pathfinding.webm).
+
+![Pathfinding](pathfinding.gif)
+
+<details><summary>Every setting</summary>
+
+![Pathfinding: every setting](pathfinding-settings.png)
+
+</details>
+
 ### Arcade
 
 Falling blocks, snake and pong, played by the computer. Video: [mp4](arcade.mp4), [webm](arcade.webm).
@@ -854,6 +1130,30 @@ Falling blocks, snake and pong, played by the computer. Video: [mp4](arcade.mp4)
 <details><summary>Every setting</summary>
 
 ![Arcade: every setting](arcade-settings.png)
+
+</details>
+
+### Demoscene tunnel
+
+Flying down an endless patterned tube, twisting and wobbling. Video: [mp4](demoscene-tunnel.mp4), [webm](demoscene-tunnel.webm).
+
+![Demoscene tunnel](demoscene-tunnel.gif)
+
+<details><summary>Every setting</summary>
+
+![Demoscene tunnel: every setting](demoscene-tunnel-settings.png)
+
+</details>
+
+### Scrolling message
+
+Your own text scrolling across the panel like a sign. Video: [mp4](scrolling-message.mp4), [webm](scrolling-message.webm).
+
+![Scrolling message](scrolling-message.gif)
+
+<details><summary>Every setting</summary>
+
+![Scrolling message: every setting](scrolling-message-settings.png)
 
 </details>
 
@@ -995,6 +1295,30 @@ Left against right, as on a studio phase scope. Video: [mp4](stereo-field.mp4), 
 
 ## Clocks
 
+### Analogue clock
+
+A clock face with smooth hands, in eight styles from railway to Roman numerals. Video: [mp4](analogue-clock.mp4), [webm](analogue-clock.webm).
+
+![Analogue clock](analogue-clock.gif)
+
+<details><summary>Every setting</summary>
+
+![Analogue clock: every setting](analogue-clock-settings.png)
+
+</details>
+
+### Digital clock
+
+The time on nixie tubes, flip cards or a 7-segment display. Video: [mp4](digital-clock.mp4), [webm](digital-clock.webm).
+
+![Digital clock](digital-clock.gif)
+
+<details><summary>Every setting</summary>
+
+![Digital clock: every setting](digital-clock-settings.png)
+
+</details>
+
 ### Word clock
 
 The time spelled out in words: IT IS TWENTY PAST SEVEN. Video: [mp4](word-clock.mp4), [webm](word-clock.webm).
@@ -1019,6 +1343,18 @@ The sun and moon where they really are now, with twilight colours and stars at n
 
 </details>
 
+### World map
+
+The Earth by day and night, lit where the sun really is, with city lights and the sun and moon. Video: [mp4](world-map.mp4), [webm](world-map.webm).
+
+![World map](world-map.gif)
+
+<details><summary>Every setting</summary>
+
+![World map: every setting](world-map-settings.png)
+
+</details>
+
 ### Binary clock
 
 The time in binary digits, binary bars, or as the Berlin clock. Video: [mp4](binary-clock.mp4), [webm](binary-clock.webm).
@@ -1040,6 +1376,54 @@ A countdown from 1 minute to an hour, or pomodoro work and break periods. Video:
 <details><summary>Every setting</summary>
 
 ![Timer: every setting](timer-settings.png)
+
+</details>
+
+### Orrery
+
+The planets round the Sun where they really are today. Video: [mp4](orrery.mp4), [webm](orrery.webm).
+
+![Orrery](orrery.gif)
+
+<details><summary>Every setting</summary>
+
+![Orrery: every setting](orrery-settings.png)
+
+</details>
+
+### Pong clock
+
+Two paddles rally a ball, and the score is the time. Video: [mp4](pong-clock.mp4), [webm](pong-clock.webm).
+
+![Pong clock](pong-clock.gif)
+
+<details><summary>Every setting</summary>
+
+![Pong clock: every setting](pong-clock-settings.png)
+
+</details>
+
+### Sunrise alarm
+
+A wake-up light: the panel brightens from a red glow to daylight as a sun rises before your alarm time. Video: [mp4](sunrise-alarm.mp4), [webm](sunrise-alarm.webm).
+
+![Sunrise alarm](sunrise-alarm.gif)
+
+<details><summary>Every setting</summary>
+
+![Sunrise alarm: every setting](sunrise-alarm-settings.png)
+
+</details>
+
+### Countdown
+
+Days, hours and minutes to a date you choose. Video: [mp4](countdown.mp4), [webm](countdown.webm).
+
+![Countdown](countdown.gif)
+
+<details><summary>Every setting</summary>
+
+![Countdown: every setting](countdown-settings.png)
 
 </details>
 
