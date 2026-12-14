@@ -494,6 +494,18 @@ inline void blendLine(RGB* out, int W, int H, float x0, float y0, float x1, floa
     blendPx(out, W, H, xi + 1, yi + 1, c, a * 0.55f * fx * fy);
   }
 }
+// atan2 to about 0.005 rad, without the library call (spirals, tunnels, radar)
+inline float fastAtan2(float y, float x) {
+  const float ax = fabsf(x), ay = fabsf(y), mx = ax > ay ? ax : ay, mn = ax > ay ? ay : ax;
+  if (mx <= 0.f) return 0.f;
+  const float a = mn * fastRecip(mx), s = a * a;
+  float r = ((-0.0464964749f * s + 0.15931422f) * s - 0.327622764f) * s * a + a;
+  if (ay > ax) r = 1.57079637f - r;
+  if (x < 0) r = 3.14159274f - r;
+  return y < 0 ? -r : r;
+}
+// The scrolling message's text, printable ASCII (the sketch keeps it in its settings, the page edits it)
+inline char fxMessage[161] = "Hello from Ambi!";
 inline Col hueCol(float h) {  // fully saturated hue 0..1
   h -= floorf(h);
   float r = clampf(fabsf(h * 6.f - 3.f) - 1.f, 0.f, 1.f), g = clampf(2.f - fabsf(h * 6.f - 2.f), 0.f, 1.f), b = clampf(2.f - fabsf(h * 6.f - 4.f), 0.f, 1.f);

@@ -66,7 +66,7 @@ static const int MAX_PANEL_W = 256;  // whole chain
 // panel a fifth of its light. A 128x64 panel at full white can draw over 6 A: set the supply's rating.
 #define MAX_BRIGHTNESS 255
 #define TARGET_FPS 50
-#define FW_VERSION "1.46.0"
+#define FW_VERSION "1.47.0"
 
 // Buttons on the U8 header (pin 1 = IO45, pin 2 = IO46, pin 3 = 3V3, pin 4 = GND).
 // The board has 10k pull-downs on both, so wire each button between its IO pin and 3V3.
@@ -393,6 +393,16 @@ uint32_t iconUntil = 0;  // show the WiFi on/off icon on the panel until this ti
 // background every 15 minutes while the Weather effect is showing and the board is on your WiFi
 float wLat = NAN, wLon = NAN;
 String wName;
+// The scrolling message: printable ASCII only (anything else, such as an accented letter, becomes '?')
+void setMessage(const String& v) {
+  int n = 0;
+  for (unsigned i = 0; i < v.length() && n < (int)sizeof(fx::fxMessage) - 1; i++) {
+    const uint8_t c = (uint8_t)v[i];
+    if ((c & 0xC0) == 0x80) continue;  // the rest of a UTF-8 character
+    fx::fxMessage[n++] = (c >= 32 && c < 127) ? (char)c : '?';
+  }
+  fx::fxMessage[n] = 0;
+}
 uint8_t wUnit = 0;            // 0 Celsius, 1 Fahrenheit
 uint32_t wFetchedAt = 0;
 bool wEverFetched = false, wWant = false;
@@ -756,6 +766,7 @@ void loadSettings() {
   wLat = prefs.getFloat("wlat", NAN);
   wLon = prefs.getFloat("wlon", NAN);
   wName = prefs.getString("wname", "");
+  setMessage(prefs.getString("msg", fx::fxMessage));
   wUnit = prefs.getUChar("wunit", 0);
   otaPw = prefs.getString("otapw", "");
   colOrder = prefs.getUChar("corder", DEFAULT_COLOUR_ORDER) % 6;
@@ -1581,6 +1592,10 @@ String stateJson() {
     s += "}";
   }
   {
+    String m = fx::fxMessage; m.replace("\\", "\\\\"); m.replace("\"", "\\\"");
+    s += ",\"msg\":\"" + m + "\"";
+  }
+  {
     String nm = wName; nm.replace("\\", "\\\\"); nm.replace("\"", "\\\"");
     s += ",\"weather\":{\"name\":\"" + nm + "\",\"set\":" + String(isnan(wLat) ? 0 : 1) + ",\"unit\":" + String(wUnit) +
          ",\"valid\":" + String(fx::weather.valid ? 1 : 0) + ",\"temp\":" + String(fx::weather.temp, 1) + ",\"code\":" + String(fx::weather.code) +
@@ -1674,6 +1689,10 @@ void handleSet() {
   // palette / amount / speed apply to the current mode
   cfg.speed[cfg.mode] = argInt("speed", 0, 100, cfg.speed[cfg.mode]);
   cfg.palette[cfg.mode] = argInt("palette", 0, NUM_COLOUR_CHOICES - 1, cfg.palette[cfg.mode]);
+  if (server.hasArg("msg")) {
+    setMessage(server.arg("msg"));
+    prefs.begin(PREFS_NS, false); prefs.putString("msg", fx::fxMessage); prefs.end();
+  }
   if (server.hasArg("wlat") && server.hasArg("wlon")) {
     wLat = server.arg("wlat").toFloat(); wLon = server.arg("wlon").toFloat();
     wName = server.arg("wname").substring(0, 60);

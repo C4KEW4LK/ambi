@@ -248,6 +248,8 @@ main:not([data-tab=adj]) .vname::after{content:"  \203A";color:var(--faint)}
   <input type="range" id="amount2" min="0" max="100"><select id="amount2Sel"></select></div>
   <div id="amt3Wrap"><label><span id="amt3L"></span> <b id="amount3V"></b></label>
   <input type="range" id="amount3" min="0" max="100"><select id="amount3Sel"></select></div>
+  <div id="textWrap"><label id="textL"></label>
+  <input type="text" id="msgText" maxlength="160" style="width:100%;box-sizing:border-box" placeholder="Type a message"></div>
   <div id="amt4Wrap"><label><span id="amt4L"></span> <b id="amount4V"></b></label>
   <input type="range" id="amount4" min="0" max="100"><select id="amount4Sel"></select></div>
   <div class="row" id="reactWrap" style="margin-top:14px"><label style="margin:0">React to sound</label><button class="sw" id="react" aria-label="React to sound"></button></div>
@@ -444,6 +446,7 @@ function renderChoice(M,k,v){const O=choices(M,k),sel=$(k+'Sel'),rng=$(k);
  const sig=O.join('|');if(sel.dataset.sig!=sig){sel.dataset.sig=sig;sel.innerHTML='';
   O.forEach((t,i)=>{const o=document.createElement('option');o.value=i;o.textContent=t;sel.appendChild(o)})}
  if(document.activeElement!==sel)sel.value=Math.round(v/100*(O.length-1))}
+$('msgText').oninput=e=>{clearTimeout(timers.msg);timers.msg=setTimeout(()=>send({msg:e.target.value}),600)};  // once typing pauses: each change is saved to flash
 for(const k of ['amount','amount2','amount3','amount4'])$(k+'Sel').onchange=e=>{const n=$(k+'Sel').options.length;send({[k]:Math.round(e.target.value*100/Math.max(1,n-1))})};
 // cycling through the first setting's choices
 function subChoices(M){const O=choices(M,'amount');if(!O||O.length<2)return null;
@@ -570,6 +573,8 @@ function render(){
  $('amt3Wrap').style.display=M.amt3?'':'none';
  if(M.amt3){$('amt3L').textContent=M.amt3;if(document.activeElement!==$('amount3'))$('amount3').value=S.amount3[m];
   $('amount3V').textContent=$('amount3').value+'%';renderChoice(M,'amount3',S.amount3[m]);}
+ $('textWrap').style.display=M.text?'':'none';
+ if(M.text){$('textL').textContent=M.text;if(document.activeElement!==$('msgText'))$('msgText').value=S.msg||''}
  $('amt4Wrap').style.display=M.amt4?'':'none';
  if(M.amt4){$('amt4L').textContent=M.amt4;if(document.activeElement!==$('amount4'))$('amount4').value=S.amount4[m];
   $('amount4V').textContent=$('amount4').value+'%';renderChoice(M,'amount4',S.amount4[m]);}

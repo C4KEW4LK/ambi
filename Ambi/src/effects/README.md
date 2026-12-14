@@ -74,6 +74,7 @@ The fields of a JavaScript object, written as a raw string: `R"card( ... )card"`
 | `amt2:'Label'`, `amt2Opts`, `amt2Count` | The second slider (`amount2`), likewise. |
 | `amt3:'Label'`, `amt3Opts` | The third slider (`amount3`). |
 | `amt4:'Label'`, `amt4Opts` | The fourth slider (`amount4`). |
+| `text:'Label'` | A text box for the scrolling message. There is one message for the whole panel, saved by the sketch; the effect reads it from `fx::fxMessage` (printable ASCII). |
 | `tog:'Label'` | A switch stored in `amount2` (on = 100). |
 | `tog2:'Label'`, `tog3:'Label'`, `tog4:'Label'` | Switches for `flag`, `flag2` and `flag3`. |
 | `noSpeed:1` | No speed slider. |

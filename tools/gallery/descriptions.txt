@@ -5,6 +5,12 @@ Candles	A row of candles with wavering flames that the draught bends, slowly bur
 Embers	Glowing sparks drifting up from a fire below.
 Campfire	A campfire at night: flames, smoke, embers, stars and a passing comet.
 Synthwave road	A striped sun setting over a neon grid road.
+Mood light	Plain light for a room: one colour, a gradient, or colours slowly drifting.
+Scanner bar	Bars sweeping back and forth, each leaving a fading tail.
+Disco floor	Light-up tiles changing on every beat, in patterns or at random.
+Disco ball	A close-up disco ball, its tiles flashing in coloured spotlights.
+Mirror ball	A turning mirror ball throwing spots of light round a dark room.
+Confetti	Confetti bursting out and fluttering down, turning over as it falls.
 Blinking lights	A grid of lights blinking on and off at random, in a few colours or every colour.
 Perimeter chase	Colour running round the edge of the panel, a spinning rainbow, stripes, chase lights or comets, in rings that can fill it to the centre.
 Fireflies	Fireflies blinking on and off in the dark over a treeline.
@@ -54,6 +60,8 @@ Vortex street	Flow past a cylinder (or a square, diamond, flat plate or triangle
 Wind tunnel	Lines of smoke from a rake flow past an airfoil, a racing car, a ball, a cow or other objects, rolling up into a wake behind them.
 Ripple tank	Water waves through slits, round a mirror and lens, or from rain.
 Chladni plate	Sand gathering on the still lines of a vibrating plate as it steps through its notes.
+Hypnotic spiral	A spinning spiral, pinwheel or rings of stripes.
+Moire	Two patterns of fine lines moving over each other, making large ghostly bands.
 Quasicrystal	Waves at five or more angles adding up into patterns that never repeat.
 Crystal domains	Crystals growing until they meet along straight borders, or ice freezing in feathery dendrites.
 Reaction-diffusion	Two chemicals reacting into coral, dividing cells, worms, mazes or spots.
@@ -76,6 +84,9 @@ Cellular automata	Rule 30, 90 and 110, Langton's ant, turmites, Brian's Brain an
 Sorting algorithms	Sorting algorithms at work, step by step, as bars or as blocks along a Hilbert curve.
 Maze mouse	A maze is carved, then a mouse hunts for the cheese.
 Maze generator	Mazes built step by step by ten different algorithms, then solved.
+Radar sweep	A radar screen: a turning beam lighting up moving blips.
+Demoscene tunnel	Flying down an endless patterned tube, twisting and wobbling.
+Scrolling message	Your own text scrolling across the panel like a sign.
 Pathfinding	A*, Dijkstra, breadth-first and greedy searches finding a way across a map.
 Arcade	Falling blocks, snake and pong, played by the computer.
 Spectrum	Spectrum bars dancing to the music the microphones hear.
@@ -95,6 +106,7 @@ Digital clock	The time on nixie tubes, flip cards or a 7-segment display.
 World map	The Earth by day and night, lit where the sun really is, with city lights and the sun and moon.
 Day and night sky	The sun and moon where they really are now, with twilight colours and stars at night.
 Binary clock	The time in binary digits, binary bars, or as the Berlin clock.
+Sunrise alarm	A wake-up light: the panel brightens from a red glow to daylight as a sun rises before your alarm time.
 Timer	A countdown from 1 minute to an hour, or pomodoro work and break periods.
 Weather	The current weather and temperature where you are (needs internet).
 Test pattern	Colour bars and gradients for checking the panel.
