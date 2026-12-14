@@ -66,7 +66,7 @@ static const int MAX_PANEL_W = 256;  // whole chain
 // panel a fifth of its light. A 128x64 panel at full white can draw over 6 A: set the supply's rating.
 #define MAX_BRIGHTNESS 255
 #define TARGET_FPS 50
-#define FW_VERSION "1.48.1"
+#define FW_VERSION "1.49.1"
 
 // Buttons on the U8 header (pin 1 = IO45, pin 2 = IO46, pin 3 = 3V3, pin 4 = GND).
 // The board has 10k pull-downs on both, so wire each button between its IO pin and 3V3.
@@ -183,18 +183,18 @@ void* fxFastCalloc(size_t n, size_t size) {
   return calloc(n, size);
 }
 // ---- Effects. Each file in src/effects/ registers its effect with FX_REGISTER (id, name, tab row,
-// defaults, web card); nothing is listed here. registerEffects() builds them all at boot.
+// defaults, web card); nothing is listed here. registerEffects() lists them at boot; only the effect on
+// screen is built (activate), and switching away destroys it: effects keep no state between showings,
+// only their settings (the per-slot arrays below).
 // Settings are stored per position ("slot"): slotIds says which effect has which slot. It is saved
 // ("slots"), so an effect keeps its settings when others are added or taken away; a new effect takes the
 // next free slot.
 #define MAX_MODES 128
 #define OLD_MAX_MODES 96  // before 1.45: settings saved with this many slots are moved over by loadSettings()
-fx::Effect* effects[MAX_MODES];            // by slot, once loadSettings() has settled the layout
-const fx::EffectInfo* infos[MAX_MODES];
+const fx::EffectInfo* infos[MAX_MODES];    // by slot, once loadSettings() has settled the layout
 int NUM_MODES = 0;
-// every registered effect, built (in browsing order)
+// every registered effect (in browsing order)
 const fx::EffectInfo* regInfo[MAX_MODES];
-fx::Effect* regFx[MAX_MODES];
 int numReg = 0;
 // the layout the settings arrays are in: the stored one while loading, then the live one
 const char* slotIds[MAX_MODES];
@@ -209,30 +209,15 @@ const fx::EffectInfo* slotInfo(int m) { return m >= 0 && m < numSlots ? fx::find
 int TANK_MODE = -1, HOURGLASS_MODE = -1, WEATHER_MODE = -1, GLOBE_MODE = -1;
 bool needsInternet(int m) { return infos[m]->internet; }  // skipped while the panel is off your WiFi
 bool fixedSpeed(int m) { return infos[m]->fixed; }        // 1x whatever the speed slider says (clocks, sound)
-// Build every registered effect. Effects that do little work a frame but hold a lot of data (particles,
-// drops, lights...: registered with .psram()) go in PSRAM, so the internal RAM (which the panel buffers,
-// WiFi and the busy effects need) keeps about 50 KB more free; the rest in internal RAM (faster). Only the
-// effect on screen holds its buffers; these are just the objects. Every effect's object exists all the
-// time, so any object over INTERNAL_FX_MAX also goes in PSRAM: with 1.48's 100 effects the objects alone
-// left too little internal RAM for the panel buffers and the panel didn't start. Busy buffers an effect
-// allocates for itself still come from fxFastCalloc (internal RAM while there is room).
-const size_t INTERNAL_FX_MAX = 1024;
-size_t fxInternalBytes = 0, fxPsramBytes = 0;  // for /api/diag
+// List every registered effect, in browsing order.
 void registerEffects() {
   for (fx::Registered* r = fx::Registered::head(); r; r = r->next) {
     if (numReg >= MAX_MODES) { Serial.printf("Too many effects: %s left out (MAX_MODES %d)\n", r->info.id, MAX_MODES); continue; }
     const fx::EffectInfo& i = r->info;
     if (fx::findRegistered(i.id) != &i) { Serial.printf("Two effects with the id %s: one left out\n", i.id); continue; }
-    const bool psram = i.inPsram || i.size > INTERNAL_FX_MAX;
-    (psram ? fxPsramBytes : fxInternalBytes) += i.size;
-    void* m = psram ? heap_caps_malloc(i.size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
-                        : heap_caps_malloc(i.size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (!m) m = malloc(i.size);
-    if (!m) { Serial.printf("No memory for effect %s\n", i.id); continue; }
     int k = numReg++;  // insertion sort into browsing order
-    while (k > 0 && fx::browsesBefore(i, *regInfo[k - 1])) { regInfo[k] = regInfo[k - 1]; regFx[k] = regFx[k - 1]; k--; }
+    while (k > 0 && fx::browsesBefore(i, *regInfo[k - 1])) { regInfo[k] = regInfo[k - 1]; k--; }
     regInfo[k] = &i;
-    regFx[k] = i.construct(m);
   }
 }
 int regIndex(const char* id) { for (int i = 0; i < numReg; i++) if (!strcmp(regInfo[i]->id, id)) return i; return -1; }
@@ -240,10 +225,15 @@ int regIndex(const char* id) { for (int i = 0; i < numReg; i++) if (!strcmp(regI
 int8_t browsePos[MAX_MODES], browseMode[MAX_MODES];
 void initBrowse() {
   int n = 0;
-  for (int r = 0; r < numReg; r++) for (int m = 0; m < NUM_MODES; m++) if (effects[m] == regFx[r]) browseMode[n++] = (int8_t)m;
+  for (int r = 0; r < numReg; r++) for (int m = 0; m < NUM_MODES; m++) if (infos[m] == regInfo[r]) browseMode[n++] = (int8_t)m;
   for (int i = 0; i < NUM_MODES; i++) browsePos[browseMode[i]] = (int8_t)i;
 }
 int activeMode = -1;
+// The effect on screen (slot activeMode), the only one that exists. Its object goes in internal RAM
+// while there is room (fxFastCalloc), or in PSRAM if registered with .psram() (big, little work a frame).
+fx::Effect* liveFx = nullptr;
+void* liveMem = nullptr;
+bool liveInternal = false;
 fx::RGB* frame = nullptr;         // the frame being drawn (one of frames[])
 fx::RGB* frames[2] = {nullptr, nullptr};
 // Live view for the web page: while it asks (/api/frame), each finished frame is kept as RGB565 here
@@ -271,7 +261,7 @@ volatile uint32_t pushUs = 0;       // how long the last send took
 
 template <int N> struct SettingsT {  // N: effect slots (MAX_MODES; OLD_MAX_MODES for settings saved before 1.45)
   bool on = true;
-  uint8_t mode = 0;          // effect slot (index into effects[])
+  uint8_t mode = 0;          // effect slot (index into infos[])
   uint8_t brightness = 60;   // 0-100 %
   uint8_t rotation = 0;      // 0..3, 0 = horizontal 128x64, 1 = vertical
   uint8_t palette[N] = {0};
@@ -388,6 +378,11 @@ static constexpr uint32_t WEB_OUTPUT_IDLE_MS = 5000;
 std::atomic<int> webOutputRequest{-1};
 std::atomic<int> activeWebOutput{WEB_NORMAL};
 static constexpr int WEB_CLOCK_DIV = 32;  // PLL160M / 32 = 5 MHz
+#if CONFIG_IDF_TARGET_ESP32S3
+constexpr bool WEB_CLOCK_SLOWS = true;   // only the S3 build slows the clock (see the panel task)
+#else
+constexpr bool WEB_CLOCK_SLOWS = false;
+#endif
 int normalClockDiv = 0;
 
 void webInteraction() {
@@ -662,7 +657,7 @@ void settleSlots() {
     if (hadLayout) Serial.printf("New effect: %s\n", inf->id);
   }
   NUM_MODES = n;
-  for (int i = 0; i < n; i++) { const int r = regIndex(live[i]); effects[i] = regFx[r]; infos[i] = regInfo[r]; }
+  for (int i = 0; i < n; i++) { const int r = regIndex(live[i]); infos[i] = regInfo[r]; }
   TANK_MODE = modeById("tank"); HOURGLASS_MODE = modeById("hourglass");
   WEATHER_MODE = modeById("weatherFx"); GLOBE_MODE = modeById("globe");
   if (!same) {  // save the new layout and everything that moved with it
@@ -834,16 +829,34 @@ void saveBlob(const char* key, const void* p, size_t n) {
 }
 
 // ------------------------------------------------------------- display
-// Only the effect on screen holds memory; switching frees the old one.
+void dropLiveFx() {
+  if (!liveFx) return;
+  liveFx->release();
+  liveFx->~Effect();
+  free(liveMem);
+  liveFx = nullptr; liveMem = nullptr;
+}
+// Only the effect on screen exists; switching destroys the old one and builds the new one afresh.
 void activate(int mode) {
   cycleMs = 0; subIdx = -1; subMs = 0;  // the favourites cycle times each effect from when it comes on
   fxPaused = false;
-  if (activeMode >= 0 && activeMode != mode) effects[activeMode]->release();
+  if (activeMode != mode || !liveFx) {
+    dropLiveFx();
+    activeMode = -1;
+    const fx::EffectInfo& i = *infos[mode];
+    void* m = i.inPsram ? heap_caps_calloc(1, i.size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) : fxFastCalloc(1, i.size);
+    if (!m) m = calloc(1, i.size);
+    if (!m) { Serial.printf("No memory for effect %s\n", i.id); return; }
+    liveInternal = esp_ptr_internal(m);
+    liveMem = m;
+    liveFx = i.construct(m);
+    liveFx->seed(esp_random() ^ micros());  // a different start every time
+  }
   dbl = fx::drawsDouble(*infos[mode], LW, LH);
   if (dbl && !dblBuf) dblBuf = (fx::RGB*)malloc(sizeof(fx::RGB) * 128 * 64);  // 4 LW LH is at most that
   if (!dbl && dblBuf) { free(dblBuf); dblBuf = nullptr; }
   if (!dblBuf) dbl = false;
-  effects[mode]->reset(dbl ? 2 * LW : LW, dbl ? 2 * LH : LH);
+  liveFx->reset(dbl ? 2 * LW : LW, dbl ? 2 * LH : LH);
   activeMode = mode;
 }
 
@@ -919,7 +932,7 @@ void autoOrient(float dt) {
   if (handGlass && ((best - cfg.rotation) & 3) == 2) {
     if (held > 0.3f) {
       cfg.rotation = best;
-      effects[cfg.mode]->turnOver();
+      if (liveFx) liveFx->turnOver();
       markDirty();
       cand = -1;
     }
@@ -1828,7 +1841,7 @@ void handleSet() {
 }
 
 // Diagnostics for /api/diag: speed (now and per effect), memory, chip, WiFi, panel and sensors.
-// Effects are by index in effects[] (names: MODES in web_ui.h; tools/diag.py prints them).
+// Effects are by index in infos[] (names: MODES in web_ui.h; tools/diag.py prints them).
 String diagJson() {
   static const char* const RESETS[] = {"unknown", "power on", "external pin", "software", "crash (panic)", "interrupt watchdog",
                                        "task watchdog", "other watchdog", "deep sleep", "brownout", "SDIO", "USB", "JTAG",
@@ -1845,7 +1858,7 @@ String diagJson() {
        ",\"sketch\":" + String(ESP.getSketchSize() / 1024) + ",\"sketchFree\":" + String(ESP.getFreeSketchSpace() / 1024) + "}";
   s += ",\"ram\":{\"free\":" + String(ESP.getFreeHeap() / 1024) + ",\"min\":" + String(ESP.getMinFreeHeap() / 1024) +
        ",\"biggest\":" + String(ESP.getMaxAllocHeap() / 1024) + ",\"beforePanel\":" + String(ramBeforePanel) +
-       ",\"fxObjects\":" + String(fxInternalBytes / 1024) + ",\"fxObjectsPsram\":" + String(fxPsramBytes / 1024) +
+       ",\"fxObject\":" + String(activeMode >= 0 ? (int)infos[activeMode]->size : 0) + ",\"fxObjectInternal\":" + String(liveInternal ? 1 : 0) +
        ",\"loopStack\":" + String(uxTaskGetStackHighWaterMark(nullptr)) + "}";
   s += ",\"psram\":{\"size\":" + String(ESP.getPsramSize() / 1024) + ",\"free\":" + String(ESP.getFreePsram() / 1024) +
        ",\"min\":" + String(ESP.getMinFreePsram() / 1024) + ",\"biggest\":" + String(ESP.getMaxAllocPsram() / 1024) + "}";
@@ -2284,6 +2297,23 @@ int panelHz() {
   return hz;
 }
 
+// Faster refresh = less flicker on cameras; the library gets there by shortening the faintest colour
+// levels, so the very darkest shades are a little coarser. The two Maximums ask for more than the panel can
+// reach, so every colour level is sent once a pass.
+static const uint16_t MIN_HZ[5] = {60, 120, 240, 5000, 5000};
+// The display clock's divider of PLL160M: normal, and while the web page is in use (Web output: Slow)
+int clockDiv(bool webSlow) {
+  const int normal = hw.clk ? 16 : 7;  // 10 MHz, or "20 MHz" (160 / 7, about 22.9)
+  return webSlow ? max(WEB_CLOCK_DIV, normal) : normal;
+}
+// The most refresh the panel can reach with this many colour bits (every level sent once a pass: the
+// library's own sums at the real clock). The web-use slow clock divides it by up to 32 / 7, and at 11 bits
+// that left 32 Hz, a visible strobe, so startPanel picks fewer bits when Slow is on.
+int maxPanelHz(int bits, bool webSlow) {
+  const double nsPerFrame = (double)bits * PW * (PH / 2) * clockDiv(webSlow) * 1e9 / 160e6;
+  return (int)(1e9 / nsPerFrame);
+}
+
 bool tryPanel(int bits, bool dbl) {
   HUB75_I2S_CFG::i2s_pins pins = {R1, G1, B1, R2, G2, B2, PA, PB, PC, PD, PE, LAT, OE, CLK};
   HUB75_I2S_CFG mx(panelX, panelY, panelChain, pins);
@@ -2291,11 +2321,11 @@ bool tryPanel(int bits, bool dbl) {
   mx.clkphase = hw.clkphase;              // set from the web page; true if the image is shifted by one pixel
   mx.driver = DRIVERS[hw.driver];         // panel shift-register chip, set from the web page
   mx.i2sspeed = hw.clk ? HUB75_I2S_CFG::HZ_10M : HUB75_I2S_CFG::HZ_20M;
-  // faster refresh = less flicker on cameras; the library gets there by shortening the faintest
-  // colour levels, so the very darkest shades are a little coarser
-  // the two Maximums ask for more than the panel can reach, so every colour level is sent once a pass
-  static const uint16_t MIN_HZ[5] = {60, 120, 240, 5000, 5000};
-  mx.min_refresh_rate = MIN_HZ[hw.refresh % 5];
+  // the Refresh setting's minimum, kept at the slow clock too while the web page slows it (the library
+  // works at the normal clock, so it is asked for that much more)
+  const bool slow = WEB_CLOCK_SLOWS && webOutput == WEB_SLOW;
+  const uint32_t want = (uint32_t)MIN_HZ[hw.refresh % 5] * clockDiv(slow) / clockDiv(false);
+  mx.min_refresh_rate = (uint16_t)min<uint32_t>(want, 5000);
   mx.setPixelColorDepthBits(bits);        // 12 bits keeps dark gradients smooth after gamma correction
   Serial.printf("Starting panel: %dx%d x%d, %d-bit, %s buffer, %d MHz, driver %d, clkphase %d\n", panelX, panelY,
                 panelChain, bits, dbl ? "double" : "single", hw.clk ? 10 : 20, hw.driver, hw.clkphase);
@@ -2322,7 +2352,12 @@ void startPanel() {
   ramBeforePanel = ESP.getFreeHeap() / 1024;
   Serial.printf("Internal RAM free before panel: %u KB\n", ramBeforePanel);
   // buffers + DMA descriptors and the library's own (measured: ~28 KB over the buffers at 128 x 64)
+  // colour bits whose refresh stays at the Refresh setting's minimum even at the web-use slow clock
+  // (Maximum: no limit; checked off again if no depth gets there)
+  const bool slow = WEB_CLOCK_SLOWS && webOutput == WEB_SLOW;
+  bool hzCheck = hw.refresh < 3;
   auto fits = [&](int bits, bool dbl) {
+    if (hzCheck && maxPanelHz(bits, slow) < MIN_HZ[hw.refresh % 5]) return false;
     const size_t need = (dbl ? 2 : 1) * panelBytes(bits) + panelBytes(1) * 4 + keepFree;
     const bool ok = ESP.getFreeHeap() > need;
     if (!ok) Serial.printf("%d-bit %s buffer needs %u KB, %u KB free\n", bits, dbl ? "double" : "single", need / 1024, ESP.getFreeHeap() / 1024);
@@ -2338,6 +2373,10 @@ void startPanel() {
   if (!ok && hw.depth == 1 && fits(8, true)) ok = tryPanel(8, true);
   // one buffer (12-bit asked for, or a big chain where two don't fit): as many bits as fit
   for (int bits = 12; bits >= 5 && !ok; bits--) if (fits(bits, false)) ok = tryPanel(bits, false);
+  if (!ok && hzCheck) {  // nothing reaches that refresh: the most bits that fit after all
+    hzCheck = false;
+    for (int bits = 12; bits >= 5 && !ok; bits--) if (fits(bits, false)) ok = tryPanel(bits, false);
+  }
   if (!ok) {
     Serial.println("HUB75 init failed (out of memory or bad pins). WiFi and the web page still run.");
     return;
@@ -2361,7 +2400,6 @@ void setup() {
   loadSettings();
   initBrowse();
   setPanelSize();
-  for (int m = 0; m < NUM_MODES; m++) effects[m]->seed(esp_random() ^ micros());  // a different start every boot
   applyTimezone();
 
   readFlashConfig();
@@ -2721,6 +2759,8 @@ void loop() {
   audio::latest(heard);
   clapControl();
   if (!cfg.on || !display) return;
+  if (activeMode != cfg.mode) activate(cfg.mode);  // (every change of mode activates it; this is a safety net)
+  if (!liveFx) return;                              // no memory for the effect: nothing to draw
 
   // speed slider is logarithmic with 1x in the centre: 0 -> 0.1x, 50 -> 1x, 100 -> 10x.
   // "1x" runs at half the effects' original pace, which was too quick for an ambient light.
@@ -2745,9 +2785,9 @@ void loop() {
   const int palA = seg % fx::Effect::NUM_PALETTES, palB = (palA + 1) % fx::Effect::NUM_PALETTES;
   float fadeT = cycling ? fx::smoothstepf(HOLD, HOLD + FADE, inSeg) : 0.f;
   // custom: draw with the effect's base palette, then recolour (or it takes the colours itself); rainbow: the first palette, hues turned
-  p.palette = deriving ? customFromReq : (cycling ? palA : (choice == CUSTOM_PAL ? effects[cfg.mode]->customBase() : (choice > CUSTOM_PAL ? 0 : choice)));
+  p.palette = deriving ? customFromReq : (cycling ? palA : (choice == CUSTOM_PAL ? liveFx->customBase() : (choice > CUSTOM_PAL ? 0 : choice)));
   static uint8_t direct[12];
-  if (custom && directCustom(effects[cfg.mode])) {
+  if (custom && directCustom(liveFx)) {
     memcpy(direct, customCol[cfg.mode], 9); memcpy(direct + 9, customCol4[cfg.mode], 3);
     p.direct = direct;
   }
@@ -2763,7 +2803,7 @@ void loop() {
         if (!(c.mask >> subIdx & 1)) subMs = 1000UL * FAV_SECS[c.time];
       }
       // time up: move on, but let an effect that runs in rounds finish the one it's on first
-      if (subMs >= 1000UL * FAV_SECS[c.time] && (effects[cfg.mode]->atBreak() || !(c.mask >> subIdx & 1))) {
+      if (subMs >= 1000UL * FAV_SECS[c.time] && (liveFx->atBreak() || !(c.mask >> subIdx & 1))) {
         subMs = 0;
         for (int k = 0; k < c.count; k++) { subIdx = (subIdx + 1) % c.count; if (c.mask >> subIdx & 1) break; }
       }
@@ -2805,7 +2845,7 @@ void loop() {
     rBeat = fmaxf(rBeat * expf(-dt / 0.15f), heard.beat);
     speed *= 0.5f + 1.5f * rLevel + 1.5f * rBeat;
     reactGain = 0.35f + 0.65f * rLevel + 0.35f * rBeat;
-    effects[cfg.mode]->react(p, rLevel, heard.bass, rBeat);  // and some effects push their own settings (fire, aurora...)
+    liveFx->react(p, rLevel, heard.bass, rBeat);  // and some effects push their own settings (fire, aurora...)
   }
   if (imu::ok) {
     float g[3];
@@ -2814,7 +2854,7 @@ void loop() {
     gravityLogical(g, p.gx, p.gy);
   }
 
-  fx::Effect* e = effects[cfg.mode];
+  fx::Effect* e = liveFx;
   uint32_t ta = micros();
   p.realDt = dt;
   if (!fxPaused) e->step(dt * speed, p);
@@ -2846,7 +2886,7 @@ void loop() {
     markDirty();
     if (!directCustom(e)) applyCustom(frame, LW * LH, customCol[cfg.mode]);
   }
-  if (custom && !directCustom(effects[cfg.mode])) applyCustom(frame, LW * LH, customCol[cfg.mode]);
+  if (custom && !directCustom(liveFx)) applyCustom(frame, LW * LH, customCol[cfg.mode]);
   if (reactGain < 0.995f || reactGain > 1.005f) {
     const int k = (int)(fminf(reactGain, 1.f) * 256.f);
     for (int i = 0; i < LW * LH; i++) { frame[i].r = (frame[i].r * k) >> 8; frame[i].g = (frame[i].g * k) >> 8; frame[i].b = (frame[i].b * k) >> 8; }
