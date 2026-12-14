@@ -1,7 +1,7 @@
 # Renders a still of every effect with each of its settings changed in turn, as one sheet per effect
 # (docs/effects/<name>-settings.png), for the gallery page (make_gif.py links them).
 # The settings come from each effect's card in Ambi/src/effects/*.cpp:
-#   a dropdown (amtOpts, amt2Opts, amt3Opts): every choice
+#   a dropdown (amtOpts, amt2Opts, amt3Opts, amt4Opts): every choice
 #   a slider (amt, amt2, amt3, amtCount...): its lowest and highest
 #   a switch (tog, tog2, tog3, tog4): turned the other way from its default
 #   the colours (pals): every one
@@ -35,8 +35,8 @@ def effects():
         text = open(os.path.join(src, fn)).read()
         for m in re.finditer(r'FX_REGISTER\(\w+,\s*fx::effect<[^>]+>\("([^"]+)",\s*"([^"]+)"\)(.*?)\)\);\s*$', text, re.S | re.M):
             eid, name, rest = m.groups()
-            d = {'amount': 50, 'amount2': 30, 'amount3': 50, 'flag': 0, 'flag2': 0, 'flag3': 0, 'palette': 0}
-            for k, v in re.findall(r'\.(amount|amount2|amount3|flag|flag2|flag3|palette)\((\d+)\)', rest): d[k] = int(v)
+            d = {'amount': 50, 'amount2': 30, 'amount3': 50, 'amount4': 50, 'flag': 0, 'flag2': 0, 'flag3': 0, 'palette': 0}
+            for k, v in re.findall(r'\.(amount|amount2|amount3|amount4|flag|flag2|flag3|palette)\((\d+)\)', rest): d[k] = int(v)
             c = re.search(r'R"card\((.*?)\)card"', rest, re.S)
             out.append((eid, name, d, c.group(1) if c else ''))
     return out
@@ -60,7 +60,7 @@ def runs(d, card):
     groups = []
     if re.search(r'(?:^|[,{\s])globe:1', card):  # the globe has its own controls: show each body
         return [('Body', [(b, {'GLOBE': str(i)}) for i, b in enumerate(GLOBE_BODIES)])]
-    for n, (amt, env) in enumerate([('amt', 'A1'), ('amt2', 'A2'), ('amt3', 'A3')]):
+    for n, (amt, env) in enumerate([('amt', 'A1'), ('amt2', 'A2'), ('amt3', 'A3'), ('amt4', 'A4')]):
         label = field(card, amt)
         opts = array(card, amt + 'Opts')
         if n == 0 and re.search(r'(?:^|[,{\s])hideAmt:1', card): continue

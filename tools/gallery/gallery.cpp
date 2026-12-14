@@ -4,7 +4,7 @@
 // current folder. See make_gallery.sh.
 // usage: gallery [warm-up seconds] [frames] [steps per frame] [only this one: index, or effect id]
 // Settings other than the defaults (for make_variants.py), from the environment: A1, A2, A3 (amount,
-// amount2, amount3, 0..100), F1, F2, F3 (flag, flag2, flag3, 0 / 1), PAL (palette, 0..7), GLOBE (the
+// amount2, amount3, amount4, 0..100), F1, F2, F3 (flag, flag2, flag3, 0 / 1), PAL (palette, 0..7), GLOBE (the
 // globe's body, 0..7). GW and GH set the panel size (default 128 x 64).
 #include <cstdio>
 #include <cstdlib>
@@ -71,11 +71,12 @@ int main(int argc, char** argv) {
     RGB* big = dbl ? (RGB*)calloc(4 * W * H, sizeof(RGB)) : nullptr;
     e->reset(dbl ? 2 * W : W, dbl ? 2 * H : H);
     Params p;
-    p.amount = inf.def.amount / 100.f; p.amount2 = inf.def.amount2 / 100.f; p.amount3 = inf.def.amount3 / 100.f;
+    p.amount = inf.def.amount / 100.f; p.amount2 = inf.def.amount2 / 100.f; p.amount3 = inf.def.amount3 / 100.f; p.amount4 = inf.def.amount4 / 100.f;
     p.flag = inf.def.flag; p.flag2 = inf.def.flag2; p.flag3 = inf.def.flag3; p.palette = inf.def.palette; p.audio = &A; p.h24 = true;
     if (const char* v = getenv("A1")) p.amount = atof(v) / 100.f;
     if (const char* v = getenv("A2")) p.amount2 = atof(v) / 100.f;
     if (const char* v = getenv("A3")) p.amount3 = atof(v) / 100.f;
+    if (const char* v = getenv("A4")) p.amount4 = atof(v) / 100.f;
     if (const char* v = getenv("F1")) p.flag = atoi(v);
     if (const char* v = getenv("F2")) p.flag2 = atoi(v);
     if (const char* v = getenv("F3")) p.flag3 = atoi(v);

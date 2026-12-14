@@ -66,7 +66,7 @@ static const int MAX_PANEL_W = 256;  // whole chain
 // panel a fifth of its light. A 128x64 panel at full white can draw over 6 A: set the supply's rating.
 #define MAX_BRIGHTNESS 255
 #define TARGET_FPS 50
-#define FW_VERSION "1.45.0"
+#define FW_VERSION "1.46.0"
 
 // Buttons on the U8 header (pin 1 = IO45, pin 2 = IO46, pin 3 = 3V3, pin 4 = GND).
 // The board has 10k pull-downs on both, so wire each button between its IO pin and 3V3.
@@ -424,8 +424,13 @@ uint8_t favTime[MAX_MODES] = {0};  // by effect index
 // A third slider for a few effects. Like the favourites it has its own preferences key ("amt3"),
 // so the main settings block keeps its size. Defaults: defaultAmount3().
 uint8_t amount3[MAX_MODES];
+// A fourth (own key "amt4"), likewise.
+uint8_t amount4[MAX_MODES];
 void defaultAmount3() {
-  for (int m = 0; m < MAX_MODES; m++) { const fx::EffectInfo* i = slotInfo(m); amount3[m] = i ? i->def.amount3 : 50; }
+  for (int m = 0; m < MAX_MODES; m++) {
+    const fx::EffectInfo* i = slotInfo(m);
+    amount3[m] = i ? i->def.amount3 : 50; amount4[m] = i ? i->def.amount4 : 50;
+  }
 }
 // A third on / off option for a few effects, own preferences key ("flag3"). Defaults: defaultFlag3().
 uint8_t flag3[MAX_MODES];
@@ -622,7 +627,7 @@ void settleSlots() {
   if (!same) {
     permuteSlots(cfg.palette, from, n); permuteSlots(cfg.amount, from, n); permuteSlots(cfg.speed, from, n);
     permuteSlots(cfg.amount2, from, n); permuteSlots(cfg.flag, from, n); permuteSlots(cfg.flag2, from, n);
-    permuteSlots(cfg.react, from, n); permuteSlots(amount3, from, n); permuteSlots(flag3, from, n);
+    permuteSlots(cfg.react, from, n); permuteSlots(amount3, from, n); permuteSlots(amount4, from, n); permuteSlots(flag3, from, n);
     permuteSlots(favTime, from, n); permuteSlots(subCyc, from, n); permuteSlots(customCol, from, n);
     permuteSlots(customCol4, from, n);
     int mode = -1;
@@ -635,7 +640,7 @@ void settleSlots() {
     if (from[i] >= 0) continue;
     const fx::EffectInfo* inf = slotInfo(i);
     defaultEffectSettingsAt(i, inf);
-    amount3[i] = inf->def.amount3; flag3[i] = inf->def.flag3; favTime[i] = 0;
+    amount3[i] = inf->def.amount3; amount4[i] = inf->def.amount4; flag3[i] = inf->def.flag3; favTime[i] = 0;
     defaultSubCycle(i, inf); defaultCustomAt(i);
     if (hadLayout) Serial.printf("New effect: %s\n", inf->id);
   }
@@ -720,6 +725,7 @@ void loadSettings() {
     loadSlotArray(prefs, "favs", favTime, sizeof(favTime[0]));
     loadSlotArray(prefs, "subc", subCyc, sizeof(subCyc[0]));
     loadSlotArray(prefs, "amt3", amount3, sizeof(amount3[0]));
+    loadSlotArray(prefs, "amt4", amount4, sizeof(amount4[0]));
     loadSlotArray(prefs, "flag3", flag3, sizeof(flag3[0]));
     loadSlotArray(prefs, "custom", customCol, sizeof(customCol[0]));
     loadSlotArray(prefs, "custom4", customCol4, sizeof(customCol4[0]));
@@ -798,6 +804,7 @@ void saveSettings() {
   prefs.putBytes("custom", customCol, sizeof(customCol));
   prefs.putBytes("custom4", customCol4, sizeof(customCol4));
   prefs.putBytes("amt3", amount3, sizeof(amount3));
+  prefs.putBytes("amt4", amount4, sizeof(amount4));
   prefs.putBytes("flag3", flag3, sizeof(flag3));
   prefs.end();
 }
@@ -1531,6 +1538,7 @@ String stateJson() {
   arr("speed", cfg.speed);
   arr("amount2", cfg.amount2);
   arr("amount3", amount3);
+  arr("amount4", amount4);
   arr("flag", cfg.flag);
   arr("flag2", cfg.flag2);
   arr("flag3", flag3);
@@ -1712,6 +1720,7 @@ void handleSet() {
   cfg.amount[cfg.mode] = argInt("amount", 0, 100, cfg.amount[cfg.mode]);
   cfg.amount2[cfg.mode] = argInt("amount2", 0, 100, cfg.amount2[cfg.mode]);
   amount3[cfg.mode] = argInt("amount3", 0, 100, amount3[cfg.mode]);
+  amount4[cfg.mode] = argInt("amount4", 0, 100, amount4[cfg.mode]);
   cfg.flag[cfg.mode] = argInt("flag", 0, 1, cfg.flag[cfg.mode]);
   cfg.flag2[cfg.mode] = argInt("flag2", 0, 1, cfg.flag2[cfg.mode]);
   flag3[cfg.mode] = argInt("flag3", 0, 1, flag3[cfg.mode]);
@@ -2737,6 +2746,7 @@ void loop() {
   }
   p.amount2 = cfg.amount2[cfg.mode] / 100.f;
   p.amount3 = amount3[cfg.mode] / 100.f;
+  p.amount4 = amount4[cfg.mode] / 100.f;
   p.flag = cfg.flag[cfg.mode];
   p.flag2 = cfg.flag2[cfg.mode];
   p.flag3 = flag3[cfg.mode];

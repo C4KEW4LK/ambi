@@ -5,6 +5,8 @@ Candles	A row of candles with wavering flames that the draught bends, slowly bur
 Embers	Glowing sparks drifting up from a fire below.
 Campfire	A campfire at night: flames, smoke, embers, stars and a passing comet.
 Synthwave road	A striped sun setting over a neon grid road.
+Blinking lights	A grid of lights blinking on and off at random, in a few colours or every colour.
+Perimeter chase	Colour running round the edge of the panel, a spinning rainbow, stripes, chase lights or comets, in rings that can fill it to the centre.
 Fireflies	Fireflies blinking on and off in the dark over a treeline.
 Bokeh	Soft out-of-focus lights drifting at different depths.
 Plasma	Smoothly flowing bands of colour, the classic demo-scene plasma.

@@ -42,7 +42,7 @@ Subclass `fx::Effect` (in `../fx.h`, which also has the colour and drawing helpe
 - `release()`: free the buffers. Only the effect on screen holds memory.
 - Optional: `atBreak()` (effects that run in rounds), `customBase()` (which palette Custom colours recolour), `react()` (push settings with the music), `turnOver()` (with `.turnsOver()`).
 
-Settings arrive in `Params`: `amount`, `amount2`, `amount3` (0..1), `flag`, `flag2`, `flag3`, `palette` (0..7), plus time, audio and the IMU. A dropdown's choice is `optIndex(p.amount, number of choices)`.
+Settings arrive in `Params`: `amount`, `amount2`, `amount3`, `amount4` (0..1), `flag`, `flag2`, `flag3`, `palette` (0..7), plus time, audio and the IMU. A dropdown's choice is `optIndex(p.amount, number of choices)`.
 
 ## FX_REGISTER
 
@@ -52,7 +52,7 @@ Settings arrive in `Params`: `amount`, `amount2`, `amount3` (0..1), `flag`, `fla
 |---|---|
 | `"id"` | Keys the effect's saved settings. Never change it once the effect has been on a panel. |
 | `.group(key, place)` | The row of tabs it goes in and its place there (smaller first). Keys: `glow`, `water`, `sky`, `nature`, `physics`, `science`, `maths`, `computers`, `sound`, `clocks`, `internet`, `test` (see `FX_GROUPS` in `fx.h`). An unknown key puts it in a row called Other. |
-| `.amount(v)` `.amount2(v)` `.amount3(v)` `.speed(v)` | Starting values, 0..100. The usual defaults are 50, 30, 50 and 50 (50 speed = 1x). |
+| `.amount(v)` `.amount2(v)` `.amount3(v)` `.amount4(v)` `.speed(v)` | Starting values, 0..100. The usual defaults are 50, 30, 50, 50 and 50 (50 speed = 1x). |
 | `.flag(v)` `.flag2(v)` `.flag3(v)` `.palette(v)` | Starting switches (0 / 1) and colour choice (0..7). |
 | `.cycleChoices(secs)` | Starts out cycling through all its first setting's choices, about this long on each. |
 | `.psram()` | Build the object in PSRAM: for big objects that touch little each frame. |
@@ -73,6 +73,7 @@ The fields of a JavaScript object, written as a raw string: `R"card( ... )card"`
 | `amt:'Label'` | The first slider (`amount`). `amtOpts:['A','B',...]` makes it a dropdown of choices, `amtCount:[lo,hi]` shows it as a number, `hideAmt:1` hides it. |
 | `amt2:'Label'`, `amt2Opts`, `amt2Count` | The second slider (`amount2`), likewise. |
 | `amt3:'Label'`, `amt3Opts` | The third slider (`amount3`). |
+| `amt4:'Label'`, `amt4Opts` | The fourth slider (`amount4`). |
 | `tog:'Label'` | A switch stored in `amount2` (on = 100). |
 | `tog2:'Label'`, `tog3:'Label'`, `tog4:'Label'` | Switches for `flag`, `flag2` and `flag3`. |
 | `noSpeed:1` | No speed slider. |

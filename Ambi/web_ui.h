@@ -248,6 +248,8 @@ main:not([data-tab=adj]) .vname::after{content:"  \203A";color:var(--faint)}
   <input type="range" id="amount2" min="0" max="100"><select id="amount2Sel"></select></div>
   <div id="amt3Wrap"><label><span id="amt3L"></span> <b id="amount3V"></b></label>
   <input type="range" id="amount3" min="0" max="100"><select id="amount3Sel"></select></div>
+  <div id="amt4Wrap"><label><span id="amt4L"></span> <b id="amount4V"></b></label>
+  <input type="range" id="amount4" min="0" max="100"><select id="amount4Sel"></select></div>
   <div class="row" id="reactWrap" style="margin-top:14px"><label style="margin:0">React to sound</label><button class="sw" id="react" aria-label="React to sound"></button></div>
   <button class="btn" id="restartBtn" style="margin-top:14px" title="Clear the effect and start it again from the beginning">Reset</button>
 </div>
@@ -432,6 +434,7 @@ function amtTxt(v){const O=MODES[S.mode].amtOpts,C=MODES[S.mode].amtCount;if(O)r
 function choices(M,k){
  if(k=='amount'){if(M.amtOpts)return M.amtOpts;if(M.amtPx)return [1,2,3,4,5,6,7,8].map(n=>n+'×'+n+' px');return null}
  if(k=='amount3')return M.amt3Opts||null;
+ if(k=='amount4')return M.amt4Opts||null;
  if(M.amt2Opts)return M.amt2Opts;
  const C=M.amt2Count;if(C&&C[1]-C[0]<=12)return Array.from({length:C[1]-C[0]+1},(_,i)=>String(C[0]+i));
  return null}
@@ -441,7 +444,7 @@ function renderChoice(M,k,v){const O=choices(M,k),sel=$(k+'Sel'),rng=$(k);
  const sig=O.join('|');if(sel.dataset.sig!=sig){sel.dataset.sig=sig;sel.innerHTML='';
   O.forEach((t,i)=>{const o=document.createElement('option');o.value=i;o.textContent=t;sel.appendChild(o)})}
  if(document.activeElement!==sel)sel.value=Math.round(v/100*(O.length-1))}
-for(const k of ['amount','amount2','amount3'])$(k+'Sel').onchange=e=>{const n=$(k+'Sel').options.length;send({[k]:Math.round(e.target.value*100/Math.max(1,n-1))})};
+for(const k of ['amount','amount2','amount3','amount4'])$(k+'Sel').onchange=e=>{const n=$(k+'Sel').options.length;send({[k]:Math.round(e.target.value*100/Math.max(1,n-1))})};
 // cycling through the first setting's choices
 function subChoices(M){const O=choices(M,'amount');if(!O||O.length<2)return null;
  const idx=O.map((t,i)=>i);return {O,idx}}
@@ -567,6 +570,9 @@ function render(){
  $('amt3Wrap').style.display=M.amt3?'':'none';
  if(M.amt3){$('amt3L').textContent=M.amt3;if(document.activeElement!==$('amount3'))$('amount3').value=S.amount3[m];
   $('amount3V').textContent=$('amount3').value+'%';renderChoice(M,'amount3',S.amount3[m]);}
+ $('amt4Wrap').style.display=M.amt4?'':'none';
+ if(M.amt4){$('amt4L').textContent=M.amt4;if(document.activeElement!==$('amount4'))$('amount4').value=S.amount4[m];
+  $('amount4V').textContent=$('amount4').value+'%';renderChoice(M,'amount4',S.amount4[m]);}
  $('brightV').textContent=$('brightness').value+'%';
  $('rotation').value=S.rotation;
  const CO=S.colour;
@@ -672,7 +678,7 @@ const tabBtns=MODES.map((M,i)=>{const b=document.createElement('button');b.class
   if(state){const sp=document.createElement('span');sp.id=state;h.appendChild(sp)}
   $('groups').append(h,t)})}
 $('power').onclick=()=>send({on:S.on?0:1});
-for(const k of ['speed','amount','amount2','amount3','brightness'])$(k).oninput=e=>{
+for(const k of ['speed','amount','amount2','amount3','amount4','brightness'])$(k).oninput=e=>{
  const v=e.target.value;
  $(k=='brightness'?'brightV':k+'V').textContent=k=='speed'?speedTxt(v):k=='amount'?amtTxt(v):k=='amount2'?amt2Txt(v):v+'%';
  later(k,{[k]:v})};

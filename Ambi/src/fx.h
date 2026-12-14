@@ -57,6 +57,7 @@ struct Params {
   float amount = 0.5f;  // 0..1: lava = number of blobs, fire = flame height, wave = tilt angle
   float amount2 = 0.3f; // 0..1: second slider, only used by some effects (pool light = intensity)
   float amount3 = 0.5f; // 0..1: third slider, only a few effects (pendulum tail length)
+  float amount4 = 0.5f; // 0..1: fourth slider (blinking lights: spacing)
   // custom colours used as they are (effects that take named colours, e.g. vortex street: top, bottom,
   // smoke 1, smoke 2), 4 x RGB; nullptr: draw the palette as usual
   const uint8_t* direct = nullptr;
@@ -607,7 +608,7 @@ struct EffectInfo {
   const char* groupKey = "";      // FX_GROUPS key; unknown keys land in a row called Other
   int order = 1000;               // place in its row, smaller first
   const char* cardText = "";      // the settings card: the fields of a JS object (see src/effects/README.md)
-  struct Defaults { uint8_t amount = 50, amount2 = 30, amount3 = 50, speed = 50, flag = 0, flag2 = 0, flag3 = 0, palette = 0; } def;
+  struct Defaults { uint8_t amount = 50, amount2 = 30, amount3 = 50, amount4 = 50, speed = 50, flag = 0, flag2 = 0, flag3 = 0, palette = 0; } def;
   uint16_t cycleSecs = 0;         // > 0: by default it cycles through its first setting's choices, this long on each
   bool inPsram = false;           // build the effect object in PSRAM (big objects that touch little per frame)
   bool fixed = false;             // runs at 1x whatever the speed slider says (clocks, sound)
@@ -622,6 +623,7 @@ struct EffectInfo {
   EffectInfo& amount(int v) { def.amount = (uint8_t)v; return *this; }    // 0..100 %
   EffectInfo& amount2(int v) { def.amount2 = (uint8_t)v; return *this; }
   EffectInfo& amount3(int v) { def.amount3 = (uint8_t)v; return *this; }
+  EffectInfo& amount4(int v) { def.amount4 = (uint8_t)v; return *this; }
   EffectInfo& speed(int v) { def.speed = (uint8_t)v; return *this; }      // 50 = 1x
   EffectInfo& flag(int v) { def.flag = (uint8_t)v; return *this; }        // 0 / 1
   EffectInfo& flag2(int v) { def.flag2 = (uint8_t)v; return *this; }

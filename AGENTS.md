@@ -23,7 +23,7 @@ There is **no git** in this folder. Copy the sources somewhere safe before editi
 - Add a file to `Ambi/src/effects/` and nothing else (see its README). Remove an effect by deleting its file.
 - Subclass `fx::Effect`. Implement `reset(w, h)`, `step(dt, params)` and `draw(out, params)`, and `release()` if the effect allocates. Allocate in `reset`, free in `release` and the destructor.
 - `dt` is already scaled by the speed slider. Time effects so that 1x speed looks right.
-- Settings arrive as `p.amount`, `p.amount2`, `p.amount3` (0..1) and `p.flag`, `p.flag2`, `p.flag3`. A list of choices is read with `optIndex(p.amount, n)`.
+- Settings arrive as `p.amount`, `p.amount2`, `p.amount3`, `p.amount4` (0..1) and `p.flag`, `p.flag2`, `p.flag3`. A list of choices is read with `optIndex(p.amount, n)`.
 - Override `atBreak()` for effects that run in rounds (mazes, sorts, curves), so cycling waits for the end of a round. Override `customBase()` to choose which built-in palette the Custom colours recolour.
 - Effects of lines and round shapes can register with `.smoothSmall()`: on 64 x 32 and smaller panels they are drawn at twice the size and shrunk (`fx::drawsDouble`, `fx::shrinkHalf`), which smooths their edges. The gallery does the same (`GW=64 GH=32`).
 - Big objects that touch little each frame register with `.psram()`. Keep per-pixel work cheap: the ESP32-S3 has to draw 8,192 pixels every frame.
@@ -60,7 +60,7 @@ g++ -O2 -std=gnu++17 -IAmbi/src tools/gallery/gallery.cpp Ambi/src/effects/*.cpp
 cd $W && ./gallery <warm-up seconds> <frames> <steps per frame> <effect id or browse index>   # writes fNN.rgb (raw 128x64 RGB) and labels.txt
 ```
 
-The renderer uses each effect's default settings; other settings come from the environment: `A1`, `A2`, `A3` (0..100), `F1`, `F2`, `F3` (0 / 1), `PAL` (0..7) and `GLOBE` (the globe's body), for example `A1=100 F1=1 ./gallery 8 1 2 windtunnel`. `make_variants.py` uses these for the gallery's sheets of every setting (it reads the choices from each effect's card).
+The renderer uses each effect's default settings; other settings come from the environment: `A1`, `A2`, `A3`, `A4` (0..100), `F1`, `F2`, `F3` (0 / 1), `PAL` (0..7) and `GLOBE` (the globe's body), for example `A1=100 F1=1 ./gallery 8 1 2 windtunnel`. `make_variants.py` uses these for the gallery's sheets of every setting (it reads the choices from each effect's card).
 
 ## The board
 
