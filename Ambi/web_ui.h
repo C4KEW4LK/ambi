@@ -396,6 +396,9 @@ main:not([data-tab=adj]) .vname::after{content:"  \203A";color:var(--faint)}
   <select id="clk" class="hwsel"><option value="0">20 MHz (faster refresh)</option><option value="1">10 MHz (try if you see glitches or sparkles)</option></select>
   <label>Refresh rate</label>
   <select id="refresh" class="hwsel"><option value="0">Normal (60 Hz or more, brightest, smoothest darks)</option><option value="1">High (120 Hz or more, a little dimmer)</option><option value="2">Camera (240 Hz or more, about half as bright, less flicker on video)</option><option value="4">Maximum, full colour depth (about 500 Hz, about a fifth as bright)</option><option value="3">Maximum, 8-bit colour (about 700 Hz, about a quarter as bright)</option></select>
+  <label>Latch blanking</label>
+  <select id="blank" class="hwsel"><option value="1">1 clock (brightest, may ghost)</option><option value="2">2 clocks (bright, the default)</option><option value="4">4 clocks</option><option value="0">Library standard (8 at 20 MHz, 4 at 10 MHz; dimmest, safest)</option></select>
+  <div class="note">How long the LEDs go dark around each row change. Shorter keeps them lit more of the time: about 11% brighter at 2 clocks than the library standard, with no loss of colour depth. If you see faint copies of rows above or below bright areas, choose a longer one.</div>
   <div class="pend" id="hwPend" hidden>Not applied yet: press Apply and restart.</div>
   <button class="btn" id="hwSave">Apply and restart</button>
   <div class="note">These change how the panel is driven, so the board restarts (about 5 s) to use them. Nothing else here needs a restart.</div>
@@ -600,7 +603,7 @@ function render(){
  {const Wt=S.weather;if(document.activeElement!==$('wunit'))$('wunit').value=Wt.unit;
   $('wState').textContent=!Wt.set?'No place set yet: search for your town below.':
    (Wt.name+' · '+(Wt.valid?`${Math.round(Wt.temp)}°${Wt.unit?'F':'C'}, updated ${Wt.age<1?'just now':Wt.age+' min ago'}`:(Wt.online?'waiting for the first update (shows when the Weather effect is on)':'the panel is not on your WiFi')));}
- if(!hwDirty){$('driver').value=S.hw.driver;$('clkphase').value=S.hw.clkphase;$('depth').value=S.hw.depth;$('clk').value=S.hw.clk;$('refresh').value=S.hw.refresh;$('panel').value=S.hw.panel;$('chain').value=S.hw.chain;}
+ if(!hwDirty){$('driver').value=S.hw.driver;$('clkphase').value=S.hw.clkphase;$('depth').value=S.hw.depth;$('clk').value=S.hw.clk;$('refresh').value=S.hw.refresh;$('blank').value=S.hw.blank;$('panel').value=S.hw.panel;$('chain').value=S.hw.chain;}
  {const PS=[[64,32],[80,40],[64,64],[96,48],[128,32],[128,64]],ps=PS[+$('panel').value]||PS[5],mx=Math.floor(256/ps[0]);
   $('chain').max=mx;$('chain').disabled=mx<2;if(+$('chain').value>mx)$('chain').value=mx;
   const n=+$('chain').value;$('chainV').textContent=n;
@@ -799,7 +802,7 @@ $('scanBtn').onclick=()=>{const L=$('scanList');L.textContent='Looking for netwo
 $('wifiSave').onclick=()=>{fetch('/api/wifi',{method:'POST',body:new URLSearchParams({ssid:$('ssid').value,pass:$('pass').value})});
  $('wifiState').textContent='restarting...'};
 document.querySelectorAll('.hwsel').forEach(el=>el.onchange=()=>{hwDirty=true;render()});
-$('hwSave').onclick=()=>{fetch('/api/hw?'+new URLSearchParams({driver:$('driver').value,clkphase:$('clkphase').value,depth:$('depth').value,clk:$('clk').value,refresh:$('refresh').value,panel:$('panel').value,chain:$('chain').value}));
+$('hwSave').onclick=()=>{fetch('/api/hw?'+new URLSearchParams({driver:$('driver').value,clkphase:$('clkphase').value,depth:$('depth').value,clk:$('clk').value,refresh:$('refresh').value,blank:$('blank').value,panel:$('panel').value,chain:$('chain').value}));
  $('hwSave').textContent='Restarting...';$('hwSave').disabled=true;
  setTimeout(()=>location.reload(),6000)};
 TIMEZONES.forEach((t,i)=>{const o=document.createElement('option');o.value=i;o.textContent=t;$('tz').appendChild(o)});

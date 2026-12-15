@@ -128,6 +128,7 @@ The wave machine is a FLIP particle simulation (~1,500 particles, 15 solver pass
 - **Image shifted by one pixel or doubled:** Setup > Clock phase > Inverted.
 - **Colour banding in dark gradients:** Setup > Colour depth > Smooth (12-bit), the default since 1.2.0. 8-bit depth plus gamma correction squeezes the darkest shades into a few levels.
 - **Sparkles, glitches or wrong pixels:** Setup > Panel clock > 10 MHz.
+- **Brighter without losing colour depth:** Setup > Latch blanking sets how long the LEDs go dark around each row change. The default, 2 clocks, is about 11% brighter than the library standard (8 clocks at 20 MHz); 1 clock adds about 1.5% more. If faint copies of rows appear above or below bright areas (ghosting), pick a longer one. The Refresh rate setting also affects brightness: Normal is the brightest.
 - **Wrong colours at any brightness:** Setup > Colour order (pick the one that makes the Test pattern bars red, green, blue, white) and the Red / Green / Blue level sliders for a tint. Both apply instantly.
 - **Power limit:** set Power supply (under Brightness) to your supply's rating. The firmware estimates the panel's current each frame and dims bright scenes just enough to stay inside it. Default 3 A.
 - **Colours look wrong (blue looks turquoise, white looks yellow):** use the Test pattern effect. Full white turning yellow or pink as you raise Level means the 5 V supply or its wiring is sagging (blue LEDs drop out first). Fix the power: a 5 V supply rated 4 A or more, short thick leads straight to the panel.

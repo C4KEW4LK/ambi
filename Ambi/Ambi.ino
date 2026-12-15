@@ -66,7 +66,7 @@ static const int MAX_PANEL_W = 256;  // whole chain
 // panel a fifth of its light. A 128x64 panel at full white can draw over 6 A: set the supply's rating.
 #define MAX_BRIGHTNESS 255
 #define TARGET_FPS 50
-#define FW_VERSION "1.50.0"
+#define FW_VERSION "1.51.0"
 
 // Buttons on the U8 header (pin 1 = IO45, pin 2 = IO46, pin 3 = 3V3, pin 4 = GND).
 // The board has 10k pull-downs on both, so wire each button between its IO pin and 3V3.
@@ -324,6 +324,8 @@ struct HwSettings {
   uint8_t refresh = 0;   // minimum refresh: 0 = 60 Hz, 1 = 120 Hz, 2 = 240 Hz (camera friendly), 3 = maximum (8-bit colour), 4 = maximum at the chosen colour depth
   uint8_t panel = DEFAULT_PANEL_SIZE;  // index into PANEL_SIZES
   uint8_t chain = 1;     // panels side by side
+  uint8_t blank = 2;     // LEDs off this many clocks either side of each latch (0 = the library's 8 at 20 MHz,
+                         // 4 at 10 MHz). Fewer = more of each row lit = brighter; too few can ghost.
 } hw;
 int maxChain(int panel) { return MAX_PANEL_W / PANEL_SIZES[panel % NUM_PANEL_SIZES].w; }
 void setPanelSize() {  // from hw, at boot (changing it restarts the board)
@@ -779,6 +781,7 @@ void loadSettings() {
   prefs.end();
   imu::cal.step1 = 0;
   if (hw.driver >= NUM_DRIVERS) hw.driver = 0;
+  if (hw.blank > 8) hw.blank = 2;
   settleSlots();
   cfg.mode %= NUM_MODES;
   cfg.tz %= NUM_TZ;
@@ -1623,7 +1626,7 @@ String stateJson() {
   }
   s += ",\"fw\":\"" FW_VERSION "\"";
   s += ",\"hw\":{\"driver\":" + String(hw.driver) + ",\"clkphase\":" + String(hw.clkphase) + ",\"depth\":" + String(hw.depth) +
-       ",\"clk\":" + String(hw.clk) + ",\"refresh\":" + String(hw.refresh) + ",\"panel\":" + String(hw.panel) + ",\"chain\":" + String(hw.chain) + ",\"pw\":" + String(PW) + ",\"ph\":" + String(PH) + ",\"bits\":" + String(display ? panelBits : 0) + ",\"dbl\":" + String(doubleBuffered ? 1 : 0) +
+       ",\"clk\":" + String(hw.clk) + ",\"refresh\":" + String(hw.refresh) + ",\"blank\":" + String(hw.blank) + ",\"panel\":" + String(hw.panel) + ",\"chain\":" + String(hw.chain) + ",\"pw\":" + String(PW) + ",\"ph\":" + String(PH) + ",\"bits\":" + String(display ? panelBits : 0) + ",\"dbl\":" + String(doubleBuffered ? 1 : 0) +
        ",\"hz\":" + String(panelHz()) + ",\"ram0\":" + String(ramBeforePanel) + "}";
   s += ",\"colour\":{\"order\":" + String(colOrder) + ",\"r\":" + String(colGain[0]) + ",\"g\":" + String(colGain[1]) +
        ",\"b\":" + String(colGain[2]) + "}";
@@ -2070,6 +2073,7 @@ void setupWeb() {
     hw.refresh = argInt("refresh", 0, 4, hw.refresh);
     hw.panel = argInt("panel", 0, NUM_PANEL_SIZES - 1, hw.panel);
     hw.chain = argInt("chain", 1, maxChain(hw.panel), hw.chain);
+    hw.blank = argInt("blank", 0, 8, hw.blank);
     saveBlob("hw", &hw, sizeof(hw));
     saveSettings();
     server.send(200, "text/plain", "rebooting");
@@ -2326,9 +2330,10 @@ bool tryPanel(int bits, bool dbl) {
   const bool slow = WEB_CLOCK_SLOWS && webOutput == WEB_SLOW;
   const uint32_t want = (uint32_t)MIN_HZ[hw.refresh % 5] * clockDiv(slow) / clockDiv(false);
   mx.min_refresh_rate = (uint16_t)min<uint32_t>(want, 5000);
+  if (hw.blank) mx.latch_blanking = hw.blank;  // dark clocks around each latch (the rest of the row is lit)
   mx.setPixelColorDepthBits(bits);        // 12 bits keeps dark gradients smooth after gamma correction
-  Serial.printf("Starting panel: %dx%d x%d, %d-bit, %s buffer, %d MHz, driver %d, clkphase %d\n", panelX, panelY,
-                panelChain, bits, dbl ? "double" : "single", hw.clk ? 10 : 20, hw.driver, hw.clkphase);
+  Serial.printf("Starting panel: %dx%d x%d, %d-bit, %s buffer, %d MHz, driver %d, clkphase %d, latch blanking %d\n", panelX, panelY,
+                panelChain, bits, dbl ? "double" : "single", hw.clk ? 10 : 20, hw.driver, hw.clkphase, mx.latch_blanking);
   display = new MatrixPanel_I2S_DMA(mx);
   if (display->begin()) {
     normalClockDiv = LCD_CAM.lcd_clock.lcd_clkm_div_num;
