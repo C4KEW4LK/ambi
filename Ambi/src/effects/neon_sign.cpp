@@ -1,4 +1,5 @@
 #include "../fx.h"
+#include "neon_fonts.h"
 
 namespace fx {
 
@@ -6,10 +7,11 @@ namespace fx {
 // The scrolling message's text (typed on the web page) as a neon sign: letters bent from glowing tubes on
 // a dark brick wall, buzzing and flickering now and then, a letter sometimes going dark for a while.
 // Amount = flicker, amount2 = colours (one, each word, each line, each letter), flag = brick wall,
-// flag2 = unlit tubes show (dim glass), flag3 = never lose a letter.
-// The text is wrapped onto up to three lines at the largest size that fits. Each letter of the 5 x 7
-// font becomes tubes joining its neighbouring dots (across, down, and diagonally where nothing else
-// joins them). The distance from every pixel to the nearest tube, and which letter that is, are worked
+// flag2 = unlit tubes show (dim glass), flag3 = never lose a letter, amount3 = font (pixel, cursive, sans).
+// The text is wrapped onto up to three lines at the largest size that fits. In the pixel font each letter
+// of the 5 x 7 font becomes tubes joining its neighbouring dots (across, down, and diagonally where nothing
+// else joins them); the cursive and sans fonts are Hershey stroke fonts (neon_fonts.h), each stroke a
+// tube, so a cursive word is one joined-up line like a real sign. The distance from every pixel to the nearest tube, and which letter that is, are worked
 // out once when the text or layout changes; a frame then lights each pixel by that distance (tube core
 // and glow) times its letter's brightness.
 class NeonSign : public Effect {
@@ -21,7 +23,7 @@ class NeonSign : public Effect {
   float buzz[MAXL];         // seconds left buzzing
   float dark[MAXL];         // seconds left dark
   float onAt[MAXL];         // switching on at the start: when each letter lights
-  int nLetters = 0, scale = 1;
+  int nLetters = 0, font = 0;  // font: 0 pixel (5 x 7 dots), 1 cursive, 2 sans
   uint32_t key = 0;         // what the layout was built for
   float glowR = 4, tubeR = 1;
   static const Col* pal(int i) {
@@ -37,6 +39,18 @@ class NeonSign : public Effect {
     };
     return P[i % NUM_PALETTES];
   }
+  // a stroke font's glyph: left, right, point count, then x, y pairs (x = -128 lifts the pen)
+  const int8_t* glyph(char ch) const {
+    int i = ch - 32;
+    if (i < 0 || i > 94) i = 0;
+    return font == 1 ? NEON_SCRIPT_DATA + NEON_SCRIPT_AT[i] : NEON_SANS_DATA + NEON_SANS_AT[i];
+  }
+  // how far a letter moves the pen, in font units (pixel font: dots, with the dot between letters)
+  int advance(char ch) const {
+    if (font == 0) { int f, w; font5x7Span(ch, f, w); return w + 1; }
+    const int8_t* g = glyph(ch);
+    return g[1] - g[0];
+  }
   // lay the text out and work out the distance field
   void build(int mode) {
     const char* msg = fxMessage;
@@ -44,58 +58,82 @@ class NeonSign : public Effect {
     for (int i = 0; i < W * H; i++) { dist[i] = 1e9f; nearL[i] = 255; }
     nLetters = 0;
     if (!n) return;
-    // words: [start, end) in msg, and widths in dots (letters a dot apart, words three apart)
+    const bool pix = font == 0;
+    // font units: a line's box (top, height), the gap between lines and between words
+    const int top = pix ? 0 : -12, boxH = pix ? 7 : 28, gapH = 3, spaceW = pix ? 3 : advance(' ');
+    // words: [start, end) in msg, and widths in font units
     int ws[80], we[80], ww[80], nw = 0;
     for (int i = 0; i < n && nw < 80;) {
       while (i < n && msg[i] == ' ') i++;
       if (i >= n) break;
       ws[nw] = i; ww[nw] = 0;
-      while (i < n && msg[i] != ' ') { int f, w; font5x7Span(msg[i], f, w); ww[nw] += w + 1; i++; }
-      we[nw] = i; ww[nw] -= 1; nw++;
+      while (i < n && msg[i] != ' ') { ww[nw] += advance(msg[i]); i++; }
+      we[nw] = i;
+      if (pix) ww[nw] -= 1;  // no dot after the last letter
+      nw++;
     }
     if (!nw) return;
-    // the largest dot spacing at which the words wrap onto three lines or fewer
-    int lineOf[80], lines = 1, lw[3] = {0, 0, 0};
-    for (scale = 8; scale >= 1; scale--) {
-      const int maxW = (W - 2 * scale) / scale;  // dots across, with a margin
-      lines = 1; int cur = 0; bool ok = true;
-      for (int k = 0; k < nw && ok; k++) {
-        const int add = (cur ? cur + 3 : 0) + ww[k];
-        if (ww[k] > maxW) ok = false;
-        else if (add <= maxW) cur = add;
+    // pixels a pixel-font dot spans at scale s (a stroke font's capital is about 7 dots high)
+    auto dotPx = [&](float s) { return pix ? s : s * 3.f; };
+    // the largest scale (pixels per font unit) at which the words wrap onto three lines or fewer
+    auto fits = [&](float s) {
+      const int maxW = (int)((W - 2 * dotPx(s)) / s);  // units across, with a margin
+      int lines = 1, cur = 0;
+      for (int k = 0; k < nw; k++) {
+        const int add = (cur ? cur + spaceW : 0) + ww[k];
+        if (ww[k] > maxW) return false;
+        if (add <= maxW) cur = add;
         else { lines++; cur = ww[k]; }
       }
-      if (ok && lines <= 3 && lines * 7 * scale + (lines - 1) * 3 * scale <= H - scale) break;
-    }
-    if (scale < 1) scale = 1;
+      return lines <= 3 && (lines * boxH + (lines - 1) * gapH) * s <= H - dotPx(s);
+    };
+    float s = 1.f;
+    if (pix) { for (int k = 8; k >= 1; k--) { s = (float)k; if (fits(s)) break; } }
+    else for (s = (float)H / boxH; s > 0.12f && !fits(s); s *= 0.95f) {}
+    int lineOf[80], lw[3] = {0, 0, 0}, lines;
     {  // place the words on lines at that size
-      const int maxW = (W - 2 * scale) / scale;
+      const int maxW = (int)((W - 2 * dotPx(s)) / s);
       int l = 0, cur = 0;
-      lw[0] = lw[1] = lw[2] = 0;
       for (int k = 0; k < nw; k++) {
-        const int add = (cur ? cur + 3 : 0) + ww[k];
+        const int add = (cur ? cur + spaceW : 0) + ww[k];
         if (cur && add > maxW && l < 2) { l++; cur = ww[k]; }
         else cur = add;
         lineOf[k] = l; lw[l] = cur;
       }
       lines = l + 1;
     }
-    const float s = (float)scale;
-    tubeR = 0.3f * s + 0.45f;
-    glowR = 1.6f * s + 2.f;
-    const int textH = lines * 7 * scale + (lines - 1) * 3 * scale;
+    const float d = dotPx(s);
+    tubeR = (pix ? 0.3f : 0.22f) * d + 0.45f;
+    glowR = 1.6f * d + 2.f;
+    const float textH = (lines * boxH + (lines - 1) * gapH) * s;
     const float y0 = (H - textH) * 0.5f;
     int cx = 0, lastLine = -1;
     for (int k = 0; k < nw; k++) {
       const int l = lineOf[k];
       if (l != lastLine) { cx = 0; lastLine = l; }
-      const float lx = (W - lw[l] * s) * 0.5f, ly = y0 + l * 10 * s;
+      const float lx = (W - lw[l] * s) * 0.5f, ly = y0 + l * (boxH + gapH) * s;
       for (int i = ws[k]; i < we[k] && nLetters < MAXL; i++) {
+        const int id = nLetters++;
+        group[id] = (uint8_t)(mode == 1 ? k % 3 : mode == 2 ? l % 3 : mode == 3 ? id % 3 : 0);
+        if (!pix) {  // a stroke font: a tube along each stroke
+          const int8_t* g = glyph(msg[i]);
+          const int np = g[2];
+          const int8_t* q = g + 3;
+          const float ox = lx + (cx - g[0]) * s, oy = ly - top * s;
+          for (int j = 0; j < np; j++) {
+            if (q[2 * j] == -128) continue;
+            const float x = ox + q[2 * j] * s, y = oy + q[2 * j + 1] * s;
+            const bool after = j + 1 < np && q[2 * j + 2] != -128;
+            const bool before = j > 0 && q[2 * j - 2] != -128;
+            if (after) tube(x, y, ox + q[2 * j + 2] * s, oy + q[2 * j + 3] * s, id);
+            else if (!before) tube(x, y, x, y, id);  // a stroke of one point: a dot
+          }
+          cx += g[1] - g[0];
+          continue;
+        }
         int f, w;
         font5x7Span(msg[i], f, w);
         const uint8_t* g = font5x7(msg[i]);
-        const int id = nLetters++;
-        group[id] = (uint8_t)(mode == 1 ? k % 3 : mode == 2 ? l % 3 : mode == 3 ? id % 3 : 0);
         auto lit = [&](int c, int r) { return c >= 0 && c < w && r >= 0 && r < 7 && (g[f + c] >> r & 1); };
         auto px = [&](int c) { return lx + (cx + c + 0.5f) * s; };
         auto py = [&](int r) { return ly + (r + 0.5f) * s; };
@@ -111,17 +149,19 @@ class NeonSign : public Effect {
           }
         cx += w + 1;
       }
-      cx += 2;  // a word space: three dots with the letter gap
+      cx += pix ? 2 : spaceW;  // a word space (pixel font: three dots with the letter gap)
     }
   }
-  // lay out again if the text or colour mode changed; the letters then switch on one by one
+  // lay out again if the text, colour mode or font changed; the letters then switch on one by one
   void layout(const Params& p) {
-    const int mode = optIndex(p.amount2, 4);
+    const int mode = optIndex(p.amount2, 4), f = optIndex(p.amount3, 3);
     uint32_t h = 2166136261u;
     for (const char* c = fxMessage; *c; c++) h = (h ^ (uint8_t)*c) * 16777619u;
     h = (h ^ (uint32_t)mode) * 16777619u;
+    h = (h ^ (uint32_t)(f + 7)) * 16777619u;
     if (h == key) return;
     key = h;
+    font = f;
     build(mode);
     for (int i = 0; i < MAXL; i++) { bright[i] = 0; buzz[i] = 0; dark[i] = 0; onAt[i] = T + 0.3f + 0.12f * i + 0.3f * rng.f(); }
   }
@@ -232,6 +272,7 @@ FX_REGISTER(neon_sign, fx::effect<fx::NeonSign>("neonsign", "Neon sign")
     .group("glow", 100)
     .amount(40)
     .amount2(33)
+    .amount3(0)
     .flag(1)
     .flag2(1)
-    .card(R"card(text:'Message',tog2:'Brick wall',tog3:'Unlit tubes show',tog4:'Never lose a letter',cc:['Colour 1','Colour 2','Colour 3'],cl:['Colour 1','Colour 2','Colour 3'],amt:'Flicker',amt2:'Colours',amt2Opts:['One colour','Each word its own','Each line its own','Each letter its own'],pals:[['Classic','#ff281e','#2878ff'],['Pink','#c83cff','#ff28a0'],['Blue','#7860ff','#00dcff'],['Red','#ff1e14','#ff4628'],['Green','#3cff50','#00ffaa'],['Orange','#ff6e00','#ffaa14'],['Purple','#aa3cff','#ff28c8'],['Warm white','#ffc88c','#ffebc8']])card"));
+    .card(R"card(text:'Message',tog2:'Brick wall',tog3:'Unlit tubes show',tog4:'Never lose a letter',cc:['Colour 1','Colour 2','Colour 3'],cl:['Colour 1','Colour 2','Colour 3'],amt:'Flicker',amt2:'Colours',amt2Opts:['One colour','Each word its own','Each line its own','Each letter its own'],amt3:'Font',amt3Opts:['Pixel','Cursive','Sans'],pals:[['Classic','#ff281e','#2878ff'],['Pink','#c83cff','#ff28a0'],['Blue','#7860ff','#00dcff'],['Red','#ff1e14','#ff4628'],['Green','#3cff50','#00ffaa'],['Orange','#ff6e00','#ffaa14'],['Purple','#aa3cff','#ff28c8'],['Warm white','#ffc88c','#ffebc8']])card"));
