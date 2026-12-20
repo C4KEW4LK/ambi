@@ -9,7 +9,7 @@ namespace fx {
 // own groove along the path the rake actually takes, with the small wobble of a hand, so neighbouring
 // passes meet with slight seams as real ones do. After a long pause, a new garden.
 // Amount = rocks, amount2 = rake (wide, or the small one for everything), amount3 = pattern (straight,
-// waves), flag = lantern, flag2 = pagoda.
+// waves), amount4 = line size (groove spacing 2..6 px at 64 px high), flag = lantern, flag2 = pagoda.
 class ZenGarden : public Effect {
   static const int MAXO = 8;
   struct Obj { float cx, cy, r, hgt, tone; int kind; bool moss; };  // kind 0 rock, 1 lantern, 2 pagoda
@@ -32,6 +32,7 @@ class ZenGarden : public Effect {
   float wob[2 * 16];         // per line stroke: wobble phases
   float a0[MAXO];            // per ring: starting angle
   int pattern = 0;
+  int sizeIdx = -1;          // the Line size the garden was laid out with
 
   float lineY(int li, float x) const {
     const float band = nTines * s;
@@ -81,7 +82,9 @@ class ZenGarden : public Effect {
       }
   }
   void layout(const Params& p) {
-    k = H / 64.f; s = H >= 48 ? 4.f * k : 3.f; SQ = 1.3f;
+    k = H / 64.f; SQ = 1.3f;
+    sizeIdx = optIndex(p.amount4, 5);
+    s = fmaxf(2.f, (2 + sizeIdx) * (H >= 48 ? k : 0.75f));  // groove spacing: 2..6 px at 64 px high
     RZ = 3 * s;  // one pass of the small rake
     static const int NR[5] = {2, 3, 4, 5, 6};
     const int rocks = NR[optIndex(p.amount, 5)];
@@ -247,6 +250,7 @@ class ZenGarden : public Effect {
     if (!zone || !hh || !grain || !ovc || !ova || !shade || !obase) return;
     T += dt;
     if (no < 0) { layout(p); phase = 3; ph = 0; }
+    if (optIndex(p.amount4, 5) != sizeIdx && phase != 2) { phase = 2; ph = 0; }  // new Line size: fade into a new garden
     switch (phase) {
       case 0: {
         const float speed = 20.f * k;  // px a second along the stroke
@@ -269,7 +273,9 @@ class ZenGarden : public Effect {
         const int up = y > 0 ? hh[i - W] : hh[i], dn = y < H - 1 ? hh[i + W] : hh[i];
         const int lf = x > 0 ? hh[i - 1] : hh[i], rt = x < W - 1 ? hh[i + 1] : hh[i];
         const float sh = ((up - dn) + 0.4f * (lf - rt)) * 0.01f;
-        const float f = (1.f + 0.09f * sh) * shade[i] * (1.f / 255.f);
+        // lit by its slope, and a little darker down in a groove (which is all that shows on the finest lines,
+        // where a pixel's neighbours above and below sit at the same height)
+        const float f = (1.f + 0.09f * sh + 0.0008f * hh[i]) * shade[i] * (1.f / 255.f);
         const float gr = grain[i];
         Col c = {sand.r * f + gr, sand.g * f + gr, sand.b * f + gr};
         if (ova[i]) c = mix(c, {(float)ovc[i].r, (float)ovc[i].g, (float)ovc[i].b}, ova[i] * (1.f / 254.f));
@@ -318,6 +324,7 @@ FX_REGISTER(zengarden, fx::effect<fx::ZenGarden>("zengarden", "Zen garden")
     .amount(50)
     .amount2(0)
     .amount3(0)
+    .amount4(50)
     .flag(1)
     .flag2(0)
-    .card(R"card(tog2:'Stone lantern',tog3:'Stone pagoda',cl:['Shadow','Gravel','Highlights'],amt:'Rocks',amtOpts:['2','3','4','5','6'],amt2:'Rake',amt2Opts:['Wide rake for the lines','Small rake for everything'],amt3:'Lines',amt3Opts:['Straight','Waves'],pals:[['Pale sand','#a08c64','#cec09e'],['White gravel','#b4b4aa','#e1e1da'],['Grey gravel','#6e6e6c','#969694'],['Golden sand','#a07840','#deb978'],['Red earth','#82462e','#be6e50'],['Dark slate','#32343a','#50525a'],['Moonlit','#4a5670','#7887a5'],['Pink sand','#a87870','#e1b9b4']])card"));
+    .card(R"card(tog2:'Stone lantern',tog3:'Stone pagoda',cl:['Shadow','Gravel','Highlights'],amt:'Rocks',amtOpts:['2','3','4','5','6'],amt2:'Rake',amt2Opts:['Wide rake for the lines','Small rake for everything'],amt3:'Lines',amt3Opts:['Straight','Waves'],amt4:'Line size',amt4Opts:['2 px','3 px','4 px','5 px','6 px'],pals:[['Pale sand','#a08c64','#cec09e'],['White gravel','#b4b4aa','#e1e1da'],['Grey gravel','#6e6e6c','#969694'],['Golden sand','#a07840','#deb978'],['Red earth','#82462e','#be6e50'],['Dark slate','#32343a','#50525a'],['Moonlit','#4a5670','#7887a5'],['Pink sand','#a87870','#e1b9b4']])card"));
