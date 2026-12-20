@@ -443,6 +443,13 @@ function choices(M,k){
  if(M.amt2Opts)return M.amt2Opts;
  const C=M.amt2Count;if(C&&C[1]-C[0]<=12)return Array.from({length:C[1]-C[0]+1},(_,i)=>String(C[0]+i));
  return null}
+// A card can show a setting only while others are set a certain way: amt3If:[['amount2',0]] shows amt3
+// only while amount2 is on its first choice. Each condition is [setting, choice or list of choices];
+// a dropdown is compared by its choice number, a switch (flag, flag2, flag3) as 0 or 1. All must hold.
+function shown(M,f){const C=M[f+'If'];if(!C)return true;const m=S.mode;
+ return C.every(([k,v])=>{let x;if(k.startsWith('flag'))x=S[k]&&S[k][m]?1:0;
+  else{const O=choices(M,k);x=O?Math.round(S[k][m]/100*(O.length-1)):S[k][m]}
+  return Array.isArray(v)?v.includes(x):x==v})}
 function renderChoice(M,k,v){const O=choices(M,k),sel=$(k+'Sel'),rng=$(k);
  rng.style.display=O?'none':'';sel.style.display=O?'':'none';$(k+'V').style.display=O?'none':'';
  if(!O)return;
@@ -527,7 +534,7 @@ function render(){
  $('speedWrap').style.display=M.noSpeed?'none':'';
  $('globeWrap').style.display=M.globe?'':'none';$('colourWrap').style.display=M.globe?'none':'';
  if(M.globe)renderGlobe();
- $('amtWrap').style.display=M.hideAmt?'none':'';
+ $('amtWrap').style.display=M.hideAmt||!shown(M,'amt')?'none':'';
  $('amtL').textContent=M.amt;
  {const MI=S.mic||{on:0,ok:0};
   $('mic').classList.toggle('on',!!MI.on);
@@ -547,7 +554,7 @@ function render(){
    $('micWarnB').style.display=MI.on?'none':'';}}
  $('micState').textContent=!(S.mic&&S.mic.on)?'(turn it on under Brightness)':(S.mic.ok?'':'(none found on this board)');
  $('netState').textContent=S.weather.online?'':'(connect the panel to your WiFi in Setup)';
- $('amt2Wrap').style.display=M.amt2?'':'none';
+ $('amt2Wrap').style.display=M.amt2&&shown(M,'amt2')?'':'none';
  $('togWrap').style.display=M.tog?'':'none';
  $('tog2Wrap').style.display=M.tog2?'':'none';
  $('tog3Wrap').style.display=M.tog3?'':'none';
@@ -573,12 +580,12 @@ function render(){
  $('speedV').textContent=speedTxt($('speed').value);
  $('amountV').textContent=amtTxt($('amount').value);
  renderChoice(M,'amount',S.amount[m]);renderSub(M,m);if(M.amt2)renderChoice(M,'amount2',S.amount2[m]);
- $('amt3Wrap').style.display=M.amt3?'':'none';
+ $('amt3Wrap').style.display=M.amt3&&shown(M,'amt3')?'':'none';
  if(M.amt3){$('amt3L').textContent=M.amt3;if(document.activeElement!==$('amount3'))$('amount3').value=S.amount3[m];
   $('amount3V').textContent=$('amount3').value+'%';renderChoice(M,'amount3',S.amount3[m]);}
  $('textWrap').style.display=M.text?'':'none';
  if(M.text){$('textL').textContent=M.text;if(document.activeElement!==$('msgText'))$('msgText').value=S.msg||''}
- $('amt4Wrap').style.display=M.amt4?'':'none';
+ $('amt4Wrap').style.display=M.amt4&&shown(M,'amt4')?'':'none';
  if(M.amt4){$('amt4L').textContent=M.amt4;if(document.activeElement!==$('amount4'))$('amount4').value=S.amount4[m];
   $('amount4V').textContent=$('amount4').value+'%';renderChoice(M,'amount4',S.amount4[m]);}
  $('brightV').textContent=$('brightness').value+'%';
