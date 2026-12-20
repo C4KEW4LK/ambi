@@ -1,3 +1,4 @@
+#pragma GCC optimize("O2")
 #include "../fx.h"
 
 namespace fx {
@@ -42,13 +43,67 @@ class Moire : public Effect {
     if (w < 0.02f) return lines(v);
     return fminf(1.f, (Fi(v + 0.5f * w) - Fi(v - 0.5f * w)) / w);
   }
+  // linesAA as a table, made once: 33 widths (0..2 periods) x 64 phases, 0..255
+  static const int LW = 32, LP = 64;
+  static const uint8_t* lut() {
+    static uint8_t* L = nullptr;
+    if (!L) {
+      L = (uint8_t*)malloc((LW + 1) * (LP + 1));
+      if (!L) return nullptr;
+      for (int wi = 0; wi <= LW; wi++)
+        for (int k = 0; k <= LP; k++) L[wi * (LP + 1) + k] = (uint8_t)(linesAA((float)k / LP, wi * (2.f / LW)) * 255.f + 0.5f);
+    }
+    return L;
+  }
+  // the line pattern at stripe coordinate v, averaged over w periods
+  static inline float prof(const uint8_t* L, float v, float w) {
+    const int wi = (int)(w * (LW * 0.5f) + 0.5f);
+    if (wi > LW) return 0.315f;  // many lines in a pixel: their average
+    v -= floorf(v);
+    const float f = v * LP;
+    const int k = (int)f;
+    const uint8_t* r = L + wi * (LP + 1) + k;
+    return (r[0] + (r[1] - r[0]) * (f - k)) * (1.f / 255.f);
+  }
+
+  // a pixel's samples: per layer (0, and 2; the grid's second set of lines 1 and 3) the stripe coordinate
+  // at the pixel's centre, its gradient (periods a pixel) and the width a sample spans
+  struct S {
+    const uint8_t* L;
+    int n, nl;
+    bool avg, colour;
+    float off[3], v[4], gx[4], gy[4], w[4];
+    inline float layer(int j, float ox, float oy) const {
+      float a = 0;
+      for (int i = 0; i < nl; i++) {
+        const int q = 2 * j + i;
+        const float vv = v[q] + gx[q] * ox + gy[q] * oy;
+        const float e = avg ? prof(L, vv, w[q]) : lines(vv);
+        a = a + e - a * e;  // the union of the grid's two sets of lines
+      }
+      return a;
+    }
+    // averages: first pattern, second, the brighter of the two (colour layers), or where neither has a line
+    void run(float& sA, float& sB, float& sM, float& sQ) const {
+      sA = sB = sM = sQ = 0;
+      for (int sy = 0; sy < n; sy++)
+        for (int sx = 0; sx < n; sx++) {
+          const float l0 = layer(0, off[sx], off[sy]), l1 = layer(1, off[sx], off[sy]);
+          if (colour) { sA += l0; sB += l1; sM += fmaxf(l0, l1); }
+          else sQ += (1.f - l0) * (1.f - l1);
+        }
+      const float inv = 1.f / (n * n);
+      sA *= inv; sB *= inv; sM *= inv; sQ *= inv;
+    }
+  };
 
  public:
   int customColours() const override { return 3; }
   void paletteColours(int i, uint8_t* rgb) const override { const Col* P = pal(i); for (int k = 0; k < 3; k++) putCol(rgb, k, P[k]); putCol(rgb, 3, {0, 0, 0}); }
-  void reset(int w, int h) override { W = w; H = h; T = 0; }
+  void reset(int w, int h) override { W = w; H = h; T = 0; lut(); }
   void step(float dt, const Params&) override { T += dt; }
   void draw(RGB* out, const Params& p) override {
+    const uint8_t* L = lut();
     const int pattern = optIndex(p.amount, 4);
     const float sc = 64.f / (W < H ? W : H);
     const float spacing = (2.5f + 6.f * p.amount2) / sc;  // pixels between lines
@@ -65,63 +120,63 @@ class Moire : public Effect {
     const float th1 = t * 0.35f, th2 = -t * 0.3f + 0.15f;
     const float c1 = fcos(th1), s1 = fsin(th1), c2 = fcos(th2), s2 = fsin(th2);
     const int spokes = (int)(6.2832f * (W < H ? W : H) * 0.4f * isp);  // about the spacing apart mid-way out
-#ifndef MOIRE_AA
-#define MOIRE_AA -2  // 0: each line averaged over the pixel (analytic); n > 0: n x n samples a pixel; -n: n x n analytic
-#endif
-    const int ss = MOIRE_AA > 0 ? MOIRE_AA : MOIRE_AA < 0 ? -MOIRE_AA : 1;
-    const bool exact = MOIRE_AA <= 0;
-    const float iss = 1.f / ss, inv = 1.f / (ss * ss);
-    const float ws = isp * iss;  // the width a sample spans, in line periods
+    const float spk = spokes * 0.15915494f;
+    // Each line is averaged over the width a pixel spans (from the table): fine lines grey out smoothly
+    // instead of flickering as they slide between pixels. Measured against an 8 x 8 supersampled picture,
+    // the frame-to-frame flicker of the error falls from 4..5 to 1..1.6 for next to no time on the board.
+    // (n x n samples a pixel, stepped from the pixel's coordinates and their gradients, are better still:
+    // 2 x 2 to 0.5..0.8, but take two to three times as long, too slow on the board.)
+    const int variant = L ? 1 : 0;  // 0: plain samples (no table), 1: averaged; n > 1: n x n averaged
+    const int n = variant <= 1 ? 1 : variant;
+    const float iss = 1.f / n;
+    const Col mid = mix(C[0], C[1], 0.5f);
+    const bool grid = pattern == 3;
+    const float wl = isp * iss;  // lines, rings, grid: the same width everywhere
+    S smp;
+    smp.L = L; smp.n = n; smp.avg = variant >= 1; smp.nl = grid ? 2 : 1; smp.colour = colour;
+    for (int k = 0; k < n; k++) smp.off[k] = (k + 0.5f) * iss - 0.5f;
     for (int y = 0; y < H; y++)
       for (int x = 0; x < W; x++) {
-       Col acc = {0, 0, 0};
-       for (int sy = 0; sy < ss; sy++)
-        for (int sx = 0; sx < ss; sx++) {
-        const float px = x + (sx + 0.5f) * iss, py = y + (sy + 0.5f) * iss;
-        float l1, l2;
+        const float px = x + 0.5f, py = y + 0.5f;
+        float* v = smp.v; float* gx = smp.gx; float* gy = smp.gy; float* w = smp.w;
         switch (pattern) {
           case 0: {  // rings round two moving centres
             const float dx1 = px - ax, dy1 = py - ay, dx2 = px - bx, dy2 = py - by;
-            l1 = exact ? linesAA(sqrtf(dx1 * dx1 + dy1 * dy1) * isp, ws) : lines(sqrtf(dx1 * dx1 + dy1 * dy1) * isp);
-            l2 = exact ? linesAA(sqrtf(dx2 * dx2 + dy2 * dy2) * isp, ws) : lines(sqrtf(dx2 * dx2 + dy2 * dy2) * isp);
+            const float r1 = sqrtf(dx1 * dx1 + dy1 * dy1) + 1e-3f, r2 = sqrtf(dx2 * dx2 + dy2 * dy2) + 1e-3f;
+            const float k1 = isp / r1, k2 = isp / r2;
+            v[0] = r1 * isp; gx[0] = dx1 * k1; gy[0] = dy1 * k1; w[0] = wl;
+            v[2] = r2 * isp; gx[2] = dx2 * k2; gy[2] = dy2 * k2; w[2] = wl;
             break;
           }
           case 1:  // straight lines at slowly changing angles
-            l1 = exact ? linesAA((px * c1 + py * s1) * isp, ws) : lines((px * c1 + py * s1) * isp);
-            l2 = exact ? linesAA((px * c2 + py * s2) * isp + t, ws) : lines((px * c2 + py * s2) * isp + t);
+            v[0] = (px * c1 + py * s1) * isp; gx[0] = c1 * isp; gy[0] = s1 * isp; w[0] = wl;
+            v[2] = (px * c2 + py * s2) * isp + t; gx[2] = c2 * isp; gy[2] = s2 * isp; w[2] = wl;
             break;
           case 2: {  // spokes from two moving centres
-            if (exact) {  // the spokes are closer together near the centre: the width a pixel spans grows there
-              const float r1 = fmaxf(0.5f, sqrtf((px - ax) * (px - ax) + (py - ay) * (py - ay)));
-              const float r2 = fmaxf(0.5f, sqrtf((px - bx) * (px - bx) + (py - by) * (py - by)));
-              l1 = linesAA(fastAtan2(py - ay, px - ax) * 0.15915494f * spokes, spokes * 0.15915494f * iss / r1);
-              l2 = linesAA(fastAtan2(py - by, px - bx) * 0.15915494f * spokes, spokes * 0.15915494f * iss / r2);
-            } else {
-              l1 = lines(fastAtan2(py - ay, px - ax) * 0.15915494f * spokes);
-              l2 = lines(fastAtan2(py - by, px - bx) * 0.15915494f * spokes);
-            }
+            const float dx1 = px - ax, dy1 = py - ay, dx2 = px - bx, dy2 = py - by;
+            const float d1 = dx1 * dx1 + dy1 * dy1 + 0.25f, d2 = dx2 * dx2 + dy2 * dy2 + 0.25f;
+            const float q1 = spk / d1, q2 = spk / d2;
+            v[0] = fastAtan2(dy1, dx1) * spk; gx[0] = -dy1 * q1; gy[0] = dx1 * q1;
+            v[2] = fastAtan2(dy2, dx2) * spk; gx[2] = -dy2 * q2; gy[2] = dx2 * q2;
+            if (smp.avg) { w[0] = spk * iss / sqrtf(d1); w[2] = spk * iss / sqrtf(d2); }
             break;
           }
           default: {  // square grids, turned against each other
-            const float u1 = (px - W * 0.5f) * c1 + (py - H * 0.5f) * s1, v1 = -(px - W * 0.5f) * s1 + (py - H * 0.5f) * c1;
-            const float u2 = (px - W * 0.5f) * c2 + (py - H * 0.5f) * s2, v2 = -(px - W * 0.5f) * s2 + (py - H * 0.5f) * c2;
-            if (exact) {
-              const float a1 = linesAA(u1 * isp, ws), b1 = linesAA(v1 * isp, ws);
-              const float a2 = linesAA(u2 * isp, ws), b2 = linesAA(v2 * isp, ws);
-              l1 = a1 + b1 - a1 * b1; l2 = a2 + b2 - a2 * b2;  // the union of the two sets of lines
-            } else {
-              l1 = fmaxf(lines(u1 * isp), lines(v1 * isp));
-              l2 = fmaxf(lines(u2 * isp), lines(v2 * isp));
-            }
+            const float X = px - W * 0.5f, Y = py - H * 0.5f;
+            v[0] = (X * c1 + Y * s1) * isp; gx[0] = c1 * isp; gy[0] = s1 * isp;
+            v[1] = (-X * s1 + Y * c1) * isp; gx[1] = -s1 * isp; gy[1] = c1 * isp;
+            v[2] = (X * c2 + Y * s2) * isp; gx[2] = c2 * isp; gy[2] = s2 * isp;
+            v[3] = (-X * s2 + Y * c2) * isp; gx[3] = -s2 * isp; gy[3] = c2 * isp;
+            w[0] = w[1] = w[2] = w[3] = wl;
             break;
           }
         }
+        float sA, sB, sM, sQ;
+        smp.run(sA, sB, sM, sQ);
         Col c;
-        if (colour) c = add(add(mul(C[2], 1.f - fmaxf(l1, l2)), mul(C[0], l1 * 0.8f)), mul(C[1], l2 * 0.8f));
-        else c = mix(C[2], mix(C[0], C[1], 0.5f), (1.f - l1) * (1.f - l2));  // light where neither has a line
-        acc = add(acc, c);
-        }
-        out[y * W + x] = toRGB(mul(acc, inv));
+        if (colour) c = add(add(mul(C[2], 1.f - sM), mul(C[0], sA * 0.8f)), mul(C[1], sB * 0.8f));
+        else c = mix(C[2], mid, sQ);  // light where neither has a line
+        out[y * W + x] = toRGB(c);
       }
   }
 };

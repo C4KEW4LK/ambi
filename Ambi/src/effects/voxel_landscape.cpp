@@ -242,18 +242,15 @@ class VoxelLandscape : public Effect {
     camh += (target - camh) * fminf(1.f, dt * (target > camh ? 2.5f : 0.4f));
     if (camh < hAt(px, py) * HS + 6.f) camh = hAt(px, py) * HS + 6.f;
   }
-#ifndef VOX_SX
-#define VOX_SX 2  // drawn at VOX_SX x VOX_SY times the panel's resolution, then averaged down
-#endif
-#ifndef VOX_SY
-#define VOX_SY 2
-#endif
   RGB* big = nullptr;
   int bigN = 0;
   int* ybig = nullptr;
   void draw(RGB* out, const Params& p) override {
     if (!map || !ybuf) return;
-    const int sx = VOX_SX, sy = VOX_SY;
+    // drawn at twice the panel's resolution both ways, then averaged down: against a 4 x 4 supersampled
+    // picture the error is about 60% less and its flicker frame to frame 40% less (1 x 2 or 2 x 1 do
+    // about half as well). It takes about 45 ms a frame on the board at 128 x 64, against 19.
+    const int sx = 2, sy = 2;
     if (sx == 1 && sy == 1) { view(out, W, H, ybuf, p); return; }
     const int w = W * sx, h = H * sy;
     if (bigN != w * h) {
@@ -306,9 +303,12 @@ class VoxelLandscape : public Effect {
       const int lv = !mipsOK || span < 1.5f ? 0 : span < 3.f ? 1 : span < 6.f ? 2 : 3;
       const uint32_t* src = lv ? mip[lv - 1] : map;
       const int msk = (N >> lv) - 1, sh = lv, row = N >> lv;
+      int lastI = -1;
+      uint32_t v = 0;
       for (int i = 0; i < w; i++, mx += ddx, my += ddy) {
-        const uint32_t v = lv ? src[((((int)my) >> sh) & msk) * row + ((((int)mx) >> sh) & msk)]
-                              : map[(((int)my) & MASK) * N + (((int)mx) & MASK)];
+        // neighbouring columns close by often land on the same texel: read it (from slow PSRAM) once
+        const int idx = ((((int)my) >> sh) & msk) * row + ((((int)mx) >> sh) & msk);
+        if (idx != lastI) { v = src[idx]; lastI = idx; }
         const float top = (camh - (v >> 24) * HS) * iz + hz;
         const int ti = (int)top;
         if (ti >= yb[i] || yb[i] == 0) continue;
