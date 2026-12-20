@@ -463,6 +463,31 @@ class Water : public Effect {
     }
   }
 
+  // One particle's blob added to the field at (x, y), pixel space.
+  void splatAt(float x, float y, float R, float R2, float iR2) {
+    int x0 = (int)(x - R), x1 = (int)(x + R) + 1, y0 = (int)(y - R), y1 = (int)(y + R) + 1;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > W) x1 = W;
+    if (y1 > H) y1 = H;
+    for (int yy = y0; yy < y1; yy++) {
+      float dy = yy + 0.5f - y, dy2 = dy * dy;
+      if (dy2 >= R2) continue;
+      // only the pixels inside the circle on this row, with d2 updated step by step
+      const float hw2 = R2 - dy2, hw = hw2 * fastRsqrt(hw2);
+      // whole pixels from xa to xb (+ 64 keeps the truncation a floor for x down to -64)
+      int xa = (int)(x - 0.5f - hw + 64.f) - 63, xb = (int)(x - 0.5f + hw + 64.f) - 64;
+      if (xa < x0) xa = x0;
+      if (xb > x1 - 1) xb = x1 - 1;
+      float ddx = xa + 0.5f - x, d2 = ddx * ddx + dy2;
+      float* f = field + yy * W;
+      for (int xx = xa; xx <= xb; xx++) {
+        if (d2 < R2) { float q = 1.f - d2 * iR2; f[xx] += q * q; }
+        d2 += 2.f * ddx + 1.f; ddx += 1.f;
+      }
+    }
+  }
+
   void splat() {
     memset(field, 0, sizeof(float) * W * H);
     const float R = 2.2f * pr * 1.6f, R2 = R * R, iR2 = 1.f / R2;
@@ -470,26 +495,31 @@ class Water : public Effect {
     for (int i = 0; i < np; i++) {
       float x = (ppx ? ppx[i] + (px[i] - ppx[i]) * a : px[i]) - hc;   // back to pixel space
       float y = (ppy ? ppy[i] + (py[i] - ppy[i]) * a : py[i]) - hc;
-      int x0 = (int)(x - R), x1 = (int)(x + R) + 1, y0 = (int)(y - R), y1 = (int)(y + R) + 1;
-      if (x0 < 0) x0 = 0;
-      if (y0 < 0) y0 = 0;
-      if (x1 > W) x1 = W;
-      if (y1 > H) y1 = H;
-      for (int yy = y0; yy < y1; yy++) {
-        float dy = yy + 0.5f - y, dy2 = dy * dy;
-        if (dy2 >= R2) continue;
-        // only the pixels inside the circle on this row, with d2 updated step by step
-        const float hw2 = R2 - dy2, hw = hw2 * fastRsqrt(hw2);
-        // whole pixels from xa to xb (x is at least 0, so + 64 keeps the truncation a floor)
-        int xa = (int)(x - 0.5f - hw + 64.f) - 63, xb = (int)(x - 0.5f + hw + 64.f) - 64;
-        if (xa < x0) xa = x0;
-        if (xb > x1 - 1) xb = x1 - 1;
-        float ddx = xa + 0.5f - x, d2 = ddx * ddx + dy2;
-        float* f = field + yy * W;
-        for (int xx = xa; xx <= xb; xx++) {
-          if (d2 < R2) { float q = 1.f - d2 * iR2; f[xx] += q * q; }
-          d2 += 2.f * ddx + 1.f; ddx += 1.f;
-        }
+      splatAt(x, y, R, R2, iR2);
+      // mirrored in the walls it is near, so the liquid's field runs on into the wall instead of
+      // fading just before it (which the anti-aliased edge would draw as a surface)
+      if (x < R) splatAt(-x, y, R, R2, iR2);
+      if (x > W - R) splatAt(2.f * W - x, y, R, R2, iR2);
+      if (y < R) splatAt(x, -y, R, R2, iR2);
+      if (y > H - R) splatAt(x, 2.f * H - y, R, R2, iR2);
+    }
+    // a light 1-2-1 blur each way rounds off the bumps the particles leave along the surface
+    for (int y = 0; y < H; y++) {
+      float* f = field + y * W;
+      float prev = f[0];
+      for (int x = 0; x < W; x++) {
+        const float cur = f[x], next = x < W - 1 ? f[x + 1] : cur;
+        f[x] = 0.25f * (prev + next) + 0.5f * cur;
+        prev = cur;
+      }
+    }
+    for (int x = 0; x < W; x++) {
+      float prev = field[x];
+      for (int y = 0; y < H; y++) {
+        float& c = field[y * W + x];
+        const float cur = c, next = y < H - 1 ? field[(y + 1) * W + x] : cur;
+        c = 0.25f * (prev + next) + 0.5f * cur;
+        prev = cur;
       }
     }
   }
@@ -498,23 +528,33 @@ class Water : public Effect {
     const Pal& P = pal(p.palette);
     FX_PROF(8, splat());
     const float surfY = H - D;  // resting surface height
-    const float iThr = 1.f / thr;
     for (int y = 0; y < H; y++) {
       float yc = y + 0.5f;
       Col oil = mix(P.oilTop, P.oilLow, clampf(yc / H, 0.f, 1.f));
       // liquid shading by height in the box: lighter up high (crests, splashes), deep colour below
       float dn = clampf((yc - (surfY - D * 0.3f)) / (D * 1.3f), 0.f, 1.f);
       Col liqBase = mix(P.surf, P.deep, powf(dn, 0.7f));
+      const float* fr = field + y * W;
+      const float* fu = field + (y > 0 ? y - 1 : y) * W;      // row above
+      const float* fd = field + (y < H - 1 ? y + 1 : y) * W;  // row below
       for (int x = 0; x < W; x++) {
-        float f = field[y * W + x];
-        float s = smoothstepf(thr * 0.55f, thr * 1.15f, f);
+        const float f = fr[x];
         Col c = oil;
-        if (s > 0.f) {
-          float above = y > 0 ? field[(y - 1) * W + x] : 0.f;
-          float surfLine = clampf((thr - above) * iThr, 0.f, 1.f) * s;  // liquid with air directly above
-          float edge = 4.f * s * (1.f - s);
-          Col liq = mix(liqBase, P.line, clampf(edge * 1.0f + surfLine * 0.9f, 0.f, 0.95f));
-          c = mix(oil, liq, s);
+        // Anti-aliased edge: the field's distance from the surface threshold, divided by its slope,
+        // is the distance to the surface in pixels, so every edge is about one pixel soft however
+        // steep the field is there. Well away from the threshold it is plain oil or plain liquid.
+        if (f > thr * 0.2f) {
+          const float gx = 0.5f * (fr[x < W - 1 ? x + 1 : x] - fr[x > 0 ? x - 1 : x]);
+          const float gy = 0.5f * (fd[x] - fu[x]);   // > 0: liquid below, a surface facing up
+          const float g2 = gx * gx + gy * gy + 1e-6f * thr * thr, rg = fastRsqrt(g2);
+          const float d = (f - thr) * rg;             // pixels inside the liquid (< 0: outside)
+          const float s = clampf(d + 0.5f, 0.f, 1.f);  // coverage of this pixel
+          if (s > 0.f) {
+            const float rim = clampf(1.6f - d, 0.f, 1.f);         // the first pixel or so inside
+            const float up = clampf(gy * rg, 0.f, 1.f);           // how much the surface faces up
+            Col liq = mix(liqBase, P.line, clampf(rim * (0.55f + 0.9f * up), 0.f, 0.95f));
+            c = mix(oil, liq, s);
+          }
         }
         out[y * W + x] = toRGB(c);
       }
