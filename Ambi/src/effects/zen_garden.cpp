@@ -20,6 +20,8 @@ class ZenGarden : public Effect {
   int8_t* grain = nullptr;   // fixed speckle
   RGB* ovc = nullptr;        // objects drawn once a garden: colour...
   uint8_t* ova = nullptr;    // ...and cover (255 = the lantern's window, lit at drawing time)
+  int16_t* obase = nullptr;  // ...and the y of that object's base on the ground (how near the viewer it stands)
+  float curBase = 0;         // the object being drawn
   uint8_t* shade = nullptr;  // shadows on the gravel, 0..255 (255 = none)
   float s = 4, RZ = 12, SQ = 1.3f, k = 1;  // groove spacing, ring zone width, ground squash, scale
   // the strokes: lines across (band centre, direction), then a ring round each object
@@ -140,8 +142,25 @@ class ZenGarden : public Effect {
     if (x < 0 || y < 0 || x >= W || y >= H) return;
     ovc[y * W + x] = {(uint8_t)clampf(c.r, 0, 255), (uint8_t)clampf(c.g, 0, 255), (uint8_t)clampf(c.b, 0, 255)};
     ova[y * W + x] = a;
+    obase[y * W + x] = (int16_t)curBase;
+  }
+  // draw the objects again over the rake where they stand in front of it: in the box x0..x1, y0..y1,
+  // every object pixel whose base is further down the screen (nearer) than ground
+  void objectsOver(RGB* out, float x0, float y0, float x1, float y1, float ground, float glow) const {
+    const int xa = (int)fmaxf(0.f, x0 - 2.f), xb = (int)fminf(W - 1.f, x1 + 2.f);
+    const int ya = (int)fmaxf(0.f, y0 - 2.f), yb = (int)fminf(H - 1.f, y1 + 2.f);
+    for (int y = ya; y <= yb; y++)
+      for (int x = xa; x <= xb; x++) {
+        const int i = y * W + x;
+        if (!ova[i] || obase[i] <= ground) continue;
+        if (ova[i] == 255) { out[i] = toRGB(mul({255.f * glow, 185.f * glow, 90.f * glow}, fade)); continue; }
+        const Col now = {(float)out[i].r, (float)out[i].g, (float)out[i].b};
+        const Col obj = mul({(float)ovc[i].r, (float)ovc[i].g, (float)ovc[i].b}, fade);
+        out[i] = toRGB(mix(now, obj, ova[i] * (1.f / 254.f)));
+      }
   }
   void drawObj(const Obj& o) {
+    curBase = o.cy + 2.f;  // its foot (the rock's ellipsoid reaches o.cy + 1.5)
     if (o.kind == 0) {  // a rock: an upright ellipsoid, lit from the upper left, mottled, perhaps mossy
       const float a = o.r + 0.5f, b = o.hgt * 0.5f + 1, ccy = o.cy + 1.5f - b;
       const float L[3] = {-0.47f, -0.66f, 0.58f};
@@ -212,8 +231,8 @@ class ZenGarden : public Effect {
  public:
   ~ZenGarden() { release(); }
   void release() override {
-    free(zone); free(hh); free(grain); free(ovc); free(ova); free(shade);
-    zone = hh = grain = nullptr; ovc = nullptr; ova = shade = nullptr;
+    free(zone); free(hh); free(grain); free(ovc); free(ova); free(shade); free(obase);
+    zone = hh = grain = nullptr; ovc = nullptr; ova = shade = nullptr; obase = nullptr;
   }
   bool atBreak() const override { return phase == 1; }
   void reset(int w, int h) override {
@@ -221,10 +240,11 @@ class ZenGarden : public Effect {
     W = w; H = h; T = 0;
     zone = (int8_t*)malloc(W * H); hh = (int8_t*)malloc(W * H); grain = (int8_t*)malloc(W * H);
     ovc = (RGB*)malloc(sizeof(RGB) * W * H); ova = (uint8_t*)malloc(W * H); shade = (uint8_t*)malloc(W * H);
+    obase = (int16_t*)malloc(sizeof(int16_t) * W * H);
     no = -1; phase = 0; fade = 1;
   }
   void step(float dt, const Params& p) override {
-    if (!zone || !hh || !grain || !ovc || !ova || !shade) return;
+    if (!zone || !hh || !grain || !ovc || !ova || !shade || !obase) return;
     T += dt;
     if (no < 0) { layout(p); phase = 3; ph = 0; }
     switch (phase) {
@@ -239,7 +259,7 @@ class ZenGarden : public Effect {
     }
   }
   void draw(RGB* out, const Params& p) override {
-    if (!zone || no < 0) { for (int i = 0; i < W * H; i++) out[i] = {0, 0, 0}; return; }
+    if (!zone || !obase || no < 0) { for (int i = 0; i < W * H; i++) out[i] = {0, 0, 0}; return; }
     const Col sand = sandCol(p.palette);
     const float glow = 0.8f + 0.2f * fsin(T * 7.f) * fsin(T * 3.1f);
     for (int y = 0; y < H; y++)
@@ -281,7 +301,13 @@ class ZenGarden : public Effect {
       const float a = (j - (nt - 1) * 0.5f) * s;
       splat4(out, W, H, cx + nx * a + tx * 1.2f, cy + ny * a / SQ + ty * 1.2f, tine, 0.9f);
     }
-    blendLine(out, W, H, cx, cy, cx - tx * 12.f * k + 3.f * k, cy - ty * 12.f * k - 10.f * k, wood, 1.f);
+    // the bar and tines lie on the gravel: any object drawn over them stands nearer, so hides them
+    const float bw = fabsf(nx) * half + 2.f, bh = fabsf(ny) * half / SQ + 2.f;
+    objectsOver(out, cx - bw, cy - bh, cx + bw, cy + bh, -1e9f, glow);
+    // the handle rises from where the rake meets the gravel: hidden by the objects standing in front of that
+    const float hx = cx - tx * 12.f * k + 3.f * k, hy = cy - ty * 12.f * k - 10.f * k;
+    blendLine(out, W, H, cx, cy, hx, hy, wood, 1.f);
+    objectsOver(out, fminf(cx, hx), fminf(cy, hy), fmaxf(cx, hx), fmaxf(cy, hy), cy, glow);
   }
 };
 
