@@ -323,6 +323,7 @@ inline void tinyText(RGB* out, int W, int H, int x, int y, const char* s, Col c,
 struct GrainMotion {
   uint16_t *from = nullptr, *to = nullptr;
   uint8_t* arrived = nullptr;  // 1 = this cell's grain moved in during the last step
+  uint16_t* left = nullptr;    // per cell: 1 + the move whose grain left it during the last step (0: none)
   float* sum = nullptr;        // per pixel while drawing: colour x coverage (r, g, b) and coverage
   int n = 0, cap = 0;
   void alloc(int cells) {
@@ -330,12 +331,16 @@ struct GrainMotion {
     cap = cells;
     from = (uint16_t*)malloc(sizeof(uint16_t) * cells); to = (uint16_t*)malloc(sizeof(uint16_t) * cells);
     arrived = (uint8_t*)calloc(cells, 1);
+    left = (uint16_t*)calloc(cells, sizeof(uint16_t));
     sum = (float*)calloc(cells * 4, sizeof(float));
   }
-  void release() { free(from); free(to); free(arrived); free(sum); from = to = nullptr; arrived = nullptr; sum = nullptr; n = cap = 0; }
+  void release() {
+    free(from); free(to); free(arrived); free(left); free(sum);
+    from = to = nullptr; arrived = nullptr; left = nullptr; sum = nullptr; n = cap = 0;
+  }
   void begin() {  // start of a simulation step: forget the previous step's moves
     if (!arrived) return;
-    for (int i = 0; i < n; i++) arrived[to[i]] = 0;
+    for (int i = 0; i < n; i++) { arrived[to[i]] = 0; left[from[i]] = 0; }
     n = 0;
   }
   void move(int a, int b) {
@@ -344,37 +349,48 @@ struct GrainMotion {
       for (int i = n - 1; i >= 0; i--)
         if (to[i] == a) { to[i] = (uint16_t)b; arrived[a] = 0; arrived[b] = 1; return; }
     }
-    if (n < cap) { from[n] = (uint16_t)a; to[n] = (uint16_t)b; n++; arrived[b] = 1; }
+    if (n < cap) { from[n] = (uint16_t)a; to[n] = (uint16_t)b; left[a] = (uint16_t)(n + 1); n++; arrived[b] = 1; }
   }
   void clear() { begin(); }
   // draw the moving grains at fraction t (0 = where they started, 1 = where they are now). Each grain
   // is spread over the (up to) four pixels it overlaps; the coverage of all grains is added up per
   // pixel first and drawn once, so a stream of grains between cells stays solid instead of dimming
   // (two half-covered grains blended one after the other gave 75%: bands flashing at the step rate).
+  // A chain of grains moving together (each one into the cell the one ahead of it just left) moves as
+  // one: a cell that is full both before and after the step stays solid, its colour changing from the
+  // grain that left to the grain that came in, and only the chain's front and back glide. Drawn grain
+  // by grain, the half-way positions of a diagonal chain left dark 45 degree lines between them.
   template <class ColourOf> void draw(RGB* out, int W, int H, const uint8_t* g, float t, ColourOf colourOf) const {
     const int dx[4] = {0, 1, 0, 1}, dy[4] = {0, 0, 1, 1};
+    auto add = [&](int px, int py, Col c, float w, bool second) {
+      if (px < 0 || py < 0 || px >= W || py >= H || w <= 0.f) return;
+      if (!sum) { if (!second) blendPx(out, W, H, px, py, c, w); return; }
+      float* s = sum + 4 * (py * W + px);
+      if (!second) { s[0] += c.r * w; s[1] += c.g * w; s[2] += c.b * w; s[3] += w; }
+      else if (s[3] > 0.f) {  // second pass: draw each touched pixel once, then clear it
+        const float inv = 1.f / s[3];
+        blendPx(out, W, H, px, py, {s[0] * inv, s[1] * inv, s[2] * inv}, fminf(1.f, s[3]));
+        s[0] = s[1] = s[2] = s[3] = 0.f;
+      }
+    };
     for (int pass = 0; pass < 2; pass++)
       for (int i = 0; i < n; i++) {
         uint8_t v = g[to[i]];
         if (!v) continue;
+        const bool refilled = arrived[from[i]] && g[from[i]];  // another grain took this one's place
+        const bool intoFull = left[to[i]] != 0;                // it took the place of one that left
+        if (refilled) {  // the cell it left stays full: solid, fading to the grain that came in
+          const Col c = pass ? Col{} : mix(colourOf(v), colourOf(g[from[i]]), t);
+          add(from[i] % W, from[i] / W, c, 1.f, pass);
+        }
+        if (refilled && intoFull) continue;  // inside a chain: both its cells are drawn solid
         float x = (from[i] % W) + ((to[i] % W) - (from[i] % W)) * t;
         float y = (from[i] / W) + ((to[i] / W) - (from[i] / W)) * t;
         int x0 = (int)floorf(x), y0 = (int)floorf(y);
         float fx = x - x0, fy = y - y0;
         const float w[4] = {(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy};
         const Col c = pass ? Col{} : colourOf(v);
-        for (int k = 0; k < 4; k++) {
-          const int px = x0 + dx[k], py = y0 + dy[k];
-          if (px < 0 || py < 0 || px >= W || py >= H || w[k] <= 0.f) continue;
-          float* s = sum + 4 * (py * W + px);
-          if (!sum) { if (!pass) blendPx(out, W, H, px, py, colourOf(v), w[k]); continue; }
-          if (!pass) { s[0] += c.r * w[k]; s[1] += c.g * w[k]; s[2] += c.b * w[k]; s[3] += w[k]; }
-          else if (s[3] > 0.f) {  // second pass: draw each touched pixel once, then clear it
-            const float inv = 1.f / s[3];
-            blendPx(out, W, H, px, py, {s[0] * inv, s[1] * inv, s[2] * inv}, fminf(1.f, s[3]));
-            s[0] = s[1] = s[2] = s[3] = 0.f;
-          }
-        }
+        for (int k = 0; k < 4; k++) add(x0 + dx[k], y0 + dy[k], c, w[k], pass);
       }
   }
 };
