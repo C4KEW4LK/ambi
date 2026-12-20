@@ -66,7 +66,7 @@ static const int MAX_PANEL_W = 256;  // whole chain
 // panel a fifth of its light. A 128x64 panel at full white can draw over 6 A: set the supply's rating.
 #define MAX_BRIGHTNESS 255
 #define TARGET_FPS 50
-#define FW_VERSION "1.51.4"
+#define FW_VERSION "1.51.5"
 
 // Buttons on the U8 header (pin 1 = IO45, pin 2 = IO46, pin 3 = 3V3, pin 4 = GND).
 // The board has 10k pull-downs on both, so wire each button between its IO pin and 3V3.
@@ -748,6 +748,7 @@ void loadSettings() {
   size_t hwLen = prefs.getBytesLength("hw");  // older firmware stored a shorter struct: keep its fields
   if (hwLen > 0 && hwLen <= sizeof(HwSettings)) prefs.getBytes("hw", &hw, hwLen);
   if (prefs.getBytesLength("imucal") == sizeof(imu::Cal)) prefs.getBytes("imucal", &imu::cal, sizeof(imu::Cal));
+  if (imu::cal.magic != imu::CAL_MAGIC) imu::cal = imu::Cal();  // not calibrated: the board's default mounting
   imu::offset = prefs.getUChar("ioff", 0) & 3;
   psuAmps = prefs.getUChar("psu", 3);
   ambient::select((ambient::Sensor)min((int)prefs.getUChar("light", 0), (int)ambient::VEML7700));
@@ -1615,7 +1616,9 @@ String stateJson() {
   s += ",\"imu\":{\"ok\":" + String(imu::ok ? 1 : 0) + ",\"cal\":" + String(imu::calibrated() ? 1 : 0) +
        ",\"step1\":" + String(imu::cal.step1) + ",\"auto\":" + String(cfg.autoRotate) +
        ",\"offset\":" + String(imu::offset) + ",\"sensed\":" + String(sensedRotation()) +
-       ",\"chip\":\"" + imu::CHIP + "\",\"health\":" + String(imu::health()) + ",\"g\":" + String(imu::magnitude(), 2) + "}";
+       ",\"chip\":\"" + imu::CHIP + "\",\"health\":" + String(imu::health()) + ",\"g\":" + String(imu::magnitude(), 2) +
+       ",\"raw\":[" + String(imu::lp[0], 2) + "," + String(imu::lp[1], 2) + "," + String(imu::lp[2], 2) + "]" +  // g, the chip's own axes
+       ",\"down\":[" + [] { float g[3]; imu::gravityPanel(g, true); return String(g[0], 2) + "," + String(g[1], 2) + "," + String(g[2], 2); }() + "]}";
   s += ",\"panel\":" + String(display ? 1 : 0);
   {
     const fx::GlobeSettings& g = cfg.globe;

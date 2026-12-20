@@ -21,7 +21,13 @@ static const int SDA_PIN = 47, SCL_PIN = 48;
 
 struct Cal {
   uint32_t magic = 0;   // CAL_MAGIC when valid
+#ifdef ARDUINO_ADAFRUIT_MATRIXPORTAL_ESP32S3
+  // uncalibrated: the board in the stand's base, about 90 degrees from the screen (measured with the
+  // two-step calibration on the reference build; calibrate again for any other mounting)
+  float m[3][3] = {{0.215f, 0.018f, 0.977f}, {-0.039f, 0.999f, -0.010f}, {-0.976f, -0.036f, 0.215f}};
+#else
   float m[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+#endif
   float a1[3] = {0, 0, 0};  // step 1 sample (landscape upright), kept until step 2
   uint8_t step1 = 0;
 };
@@ -43,7 +49,7 @@ static uint8_t offset = 0;         // extra quarter turns (user fix-up from the 
 // How the QMI8658 sits relative to the panel on the Waveshare ESP32-S3-RGB-Matrix mounted on a
 // 128x64 panel: the raw sensor axes are a quarter turn from the panel's. Used when not calibrated.
 #ifdef ARDUINO_ADAFRUIT_MATRIXPORTAL_ESP32S3
-static const uint8_t DEFAULT_TURNS = 0;  // use sensor axes until the mounted panel is calibrated
+static const uint8_t DEFAULT_TURNS = 0;  // the default matrix above already gives the panel's axes
 #else
 static const uint8_t DEFAULT_TURNS = 3;
 #endif
