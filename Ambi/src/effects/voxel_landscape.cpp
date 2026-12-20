@@ -250,18 +250,20 @@ class VoxelLandscape : public Effect {
       for (int x = 0; x < W; x++) out[y * W + x] = toRGB(c);
     }
     if (!ready) return;
-    // heights to the same scale as across: the view is 90 degrees wide, W pixels (on a tall panel, scaling
-    // by its height stretched the mountains up)
-    const float HS = 0.6f, sc = W * 0.55f, D = 240.f;
-    const float fpp = 2.f / W;  // texels a pixel spans across, per unit of distance
+    // a camera with square pixels: about 85 degrees across the panel's longer side, so a wide panel sees
+    // wide and a tall one sees tall (about 49 degrees the other way on a 2:1 panel)
+    const float HS = 0.6f, sc = (W > H ? W : H) * 0.55f, D = 240.f;
+    const float hw = W * 0.5f / sc;  // half the view's width, per unit of distance
+    const float fpp = 1.f / sc;      // texels a pixel spans across, per unit of distance
     const float sp = sinf(phi), cp = cosf(phi);
     const Col fogC = mix(P.hor, P.top, 0.3f);
     for (int i = 0; i < W; i++) ybuf[i] = H;
     float z = 1.f, dz = 0.3f;
-    // turned so that the view looks along phi (x forward); 90 degrees across
+    // turned so that the view looks along phi (x forward)
     while (z < D) {
-      const float lx = px + cp * z + sp * z, ly = py + sp * z - cp * z;  // left end of the line at this distance
-      const float rx = px + cp * z - sp * z, ry = py + sp * z + cp * z;
+      const float wz = z * hw;
+      const float lx = px + cp * z + sp * wz, ly = py + sp * z - cp * wz;  // left end of the line at this distance
+      const float rx = px + cp * z - sp * wz, ry = py + sp * z + cp * wz;
       const float ddx = (rx - lx) / W, ddy = (ry - ly) / W;
       float mx = lx, my = ly;
       const float fz = z / D, fog = fz * fz * 0.9f, iz = sc / z;
