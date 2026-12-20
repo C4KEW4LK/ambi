@@ -31,15 +31,17 @@ td,th{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertic
 th{color:var(--dim);font-weight:500;font-size:12.5px;letter-spacing:.4px;text-transform:uppercase}
 .pin{font:13px var(--mono);white-space:nowrap}.tbl{overflow-x:auto}
 a{color:#ffb347}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <main>
   <h1>Ambi flasher <span id="fwBadge" style="font:600 14px/1 var(--mono);color:#1a0a00;background:var(--lava);border-radius:999px;padding:5px 10px;vertical-align:middle"></span></h1>
-  <p class="sub">Flashes Ambi onto the Waveshare ESP32-S3-RGB-Matrix over USB from Chrome or Edge. The firmware is built into this page, so nothing else downloads while flashing.</p>
+  <p class="sub">Flashes Ambi onto the Waveshare ESP32-S3-RGB-Matrix or the Adafruit MatrixPortal S3 over USB from Chrome or Edge. The firmware is built into this page, so nothing else downloads while flashing.</p>
   <section class="card">
     <h2>Flash it</h2>
     <ol>
+      <li>Choose your <b>Board</b>. Connecting also picks it from the board's flash size.</li>
       <li>Plug the board in with a USB-C data cable and press <b>1. Connect</b>. Pick <code>USB JTAG/serial debug unit</code>.</li>
       <li>First install: tick <b>Erase all flash first</b>. Updates: leave it unticked to keep your WiFi and settings.</li>
       <li>Press <b>2. Flash Ambi</b>. It resets the board when done. <b>Serial monitor</b> shows it booting.</li>
@@ -54,10 +56,11 @@ a{color:#ffb347}
     <button id="copy">Copy log</button>
   </div>
   <div class="bar">
+    <label>Board <select id="board"></select></label>
     <label><input type="checkbox" id="noreset"> Board already in BOOT mode (no auto reset)</label>
     <label><input type="checkbox" id="erase"> Erase all flash first</label>
-    <label>Update password <input type="password" id="usbPw" placeholder="blank = keep current" style="background:#121017;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px;width:170px"></label>
-    <label>WiFi at power-up <select id="wifiMode"><option value="0" selected>Always on</option><option value="1">Off until A + B are held for 3 s</option></select></label>
+    <label class="cfgOpt">Update password <input type="password" id="usbPw" placeholder="blank = keep current" style="background:#121017;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px;width:170px"></label>
+    <label class="cfgOpt">WiFi at power-up <select id="wifiMode"><option value="0" selected>Always on</option><option value="1">Off until A + B are held for 3 s</option></select></label>
     <label>Speed <select id="baud"><option>115200</option><option selected>460800</option><option>921600</option></select></label>
     <label><input type="checkbox" id="debug"> Debug detail</label>
     <progress id="prog" max="100" value="0" hidden></progress>
@@ -118,23 +121,31 @@ function withTimeout(p, ms, what) {
   return Promise.race([p, new Promise((_, rej) => t = setTimeout(() => rej(new Error(`${what} timed out after ${ms / 1000}s`)), ms))]).finally(() => clearTimeout(t));
 }
 
-let port = null, transport = null, loader = null, monitorAbort = null, fwInfo = null;
+let port = null, transport = null, loader = null, monitorAbort = null, flashMB = null;
 
-// The firmware is embedded in this page (see build.py), so flashing needs no further downloads
-const firmware = (async () => {
-  const fw = JSON.parse(document.getElementById("fw").textContent);
-  fwInfo = fw;
-  $("fwBadge").textContent = "v" + fw.version;
-  document.title = `Ambi Flasher v${fw.version}`;
-  const files = fw.parts.map(p => {
+// Every board's firmware is embedded in this page (see build.py), so flashing needs no further downloads
+const BOARDS = JSON.parse(document.getElementById("fw").textContent).boards;
+const board = () => BOARDS.find(b => b.id === $("board").value);
+const fwInfo = new Proxy({}, { get: (_, k) => board()[k] });  // the chosen board's version, cfgAddr, ...
+for (const b of BOARDS) $("board").add(new Option(`${b.name} (${b.flashMB} MB)`, b.id));
+function showBoard() {
+  const b = board();
+  $("fwBadge").textContent = "v" + b.version;
+  document.title = `Ambi Flasher v${b.version}`;
+  // the settings block lives in a FAT partition; a board whose partition table has none can't read it
+  for (const el of document.querySelectorAll(".cfgOpt")) el.hidden = !b.cfgAddr;
+}
+$("board").onchange = () => { showBoard(); line(`Board: ${board().name}, firmware ${board().version}`); };
+showBoard();
+const decoded = {};
+function boardFiles(b) {
+  return decoded[b.id] ??= b.parts.map(p => {
     const bin = atob(p.b64), data = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i);
     return { path: p.path, data, address: p.offset };
   });
-  line(`Firmware ${fw.version} ready: ${files.map(f => `${f.path.split("/").pop()} ${f.data.length} B @0x${f.address.toString(16)}`).join(", ")}`, "ok");
-  return files;
-})();
-firmware.catch(e => line(`ERROR loading firmware: ${e.message || e}. Reload the page.`, "err"));
+}
+line(`Firmware ready: ${BOARDS.map(b => `${b.name} ${b.version}`).join(", ")}`, "ok");
 
 if (!("serial" in navigator)) line("This browser has no Web Serial. Use Chrome or Edge on a computer, from http://localhost or https.", "err");
 else if (!window.isSecureContext) line("This page isn't a secure origin, so USB access is blocked. Open it via http://localhost (port forward) or https.", "err");
@@ -160,6 +171,12 @@ $("connect").onclick = async () => {
     step(`Connected: ${chip}`);
     step("Reading flash ID");
     await withTimeout(loader.flashId(), 20000, "Reading flash ID");
+    const size = await withTimeout(loader.detectFlashSize(), 20000, "Reading flash size");
+    flashMB = size ? parseInt(size) * (size.endsWith("KB") ? 1 / 1024 : 1) : null;
+    const match = BOARDS.find(b => b.flashMB === flashMB);
+    if (match && match.id !== $("board").value) { $("board").value = match.id; showBoard(); }
+    if (match) line(`Board: ${match.name} (${flashMB} MB flash), firmware ${match.version}`, "ok");
+    else line(`No board here has ${size || "this much"} flash. Check the Board choice before flashing.`, "err");
     $("flash").disabled = false; $("reset").disabled = false;
     line("Ready. Press 2. Flash Ambi.", "ok");
   } catch (e) {
@@ -172,18 +189,23 @@ $("connect").onclick = async () => {
 $("flash").onclick = async () => {
   $("flash").disabled = true;
   try {
-    const fileArray = (await firmware).map(f => ({ data: f.data, address: f.address }));
-    // settings block read by the firmware at boot: "LPCF", version 1, WiFi mode, a new generation
-    // number (so it is applied once after this flash), rest 0xFF
-    const cfg = new Uint8Array(4096).fill(0xff);
-    cfg.set([0x4c, 0x50, 0x43, 0x46, 2, +$("wifiMode").value, 0, 0]);
-    new DataView(cfg.buffer).setUint32(8, (Date.now() / 1000) >>> 0, true);
-    const pw = new TextEncoder().encode($("usbPw").value.slice(0, 40));
-    if (pw.length) { cfg.set(pw, 12); cfg[12 + pw.length] = 0; }  // blank: left as 0xFF = keep the current password
-    fileArray.push({ data: cfg, address: fwInfo.cfgAddr });
-    line(`  settings: WiFi ${+$("wifiMode").value ? "off until A + B are held" : "always on"} (block at 0x${fwInfo.cfgAddr.toString(16)})`);
+    const b = board();
+    if (flashMB && flashMB < b.flashMB) throw new Error(`this board has ${flashMB} MB of flash, but the ${b.name} firmware needs ${b.flashMB} MB. Choose the right Board.`);
+    const fileArray = boardFiles(b).map(f => ({ data: f.data, address: f.address }));
+    if (b.cfgAddr) {
+      // settings block read by the firmware at boot: "LPCF", version 1, WiFi mode, a new generation
+      // number (so it is applied once after this flash), rest 0xFF
+      const cfg = new Uint8Array(4096).fill(0xff);
+      cfg.set([0x4c, 0x50, 0x43, 0x46, 2, +$("wifiMode").value, 0, 0]);
+      new DataView(cfg.buffer).setUint32(8, (Date.now() / 1000) >>> 0, true);
+      const pw = new TextEncoder().encode($("usbPw").value.slice(0, 40));
+      if (pw.length) { cfg.set(pw, 12); cfg[12 + pw.length] = 0; }  // blank: left as 0xFF = keep the current password
+      fileArray.push({ data: cfg, address: fwInfo.cfgAddr });
+      line(`  settings: WiFi ${+$("wifiMode").value ? "off until A + B are held" : "always on"} (block at 0x${fwInfo.cfgAddr.toString(16)})`);
+    }
+    line(`  ${b.name}, firmware ${b.version}`);
     if ($("erase").checked) {
-      step("Erasing all flash (32 MB can take 1-3 minutes)");
+      step(`Erasing all flash (${b.flashMB} MB can take ${b.flashMB > 8 ? "1-3 minutes" : "up to a minute"})`);
       await withTimeout(loader.eraseFlash(), 300000, "Erasing");
       step("Erased");
     }
@@ -252,15 +274,13 @@ $("otaCheck").onclick = async () => {
   try {
     step(`Checking ${panelUrl()}`);
     const v = await withTimeout(fetch(panelUrl() + "/api/version").then(r => r.json()), 8000, "Checking the panel");
-    const fw = await firmware;
     line(`Panel is running ${v.fw}${v.pw ? " (update password set)" : ""}. This page has ${fwInfo.version}.`, "ok");
   } catch (e) {
     line(`Couldn't reach the panel: ${e.message || e}. Check the address (or use its IP) and that it's on your WiFi.`, "err");
   }
 };
 $("otaSend").onclick = async () => {
-  const files = await firmware;
-  const app = files.find(f => f.path.endsWith("Ambi.bin"));
+  const app = boardFiles(board()).find(f => f.path.endsWith("Ambi.bin"));
   const fd = new FormData();
   fd.append("firmware", new Blob([app.data], { type: "application/octet-stream" }), "Ambi.bin");
   const x = new XMLHttpRequest();

@@ -1,27 +1,31 @@
 {
   "name": "Ambi",
-  "version": "1.32.0",
   "new_install_prompt_erase": true,
   "builds": [
     {
+      "board": "waveshare",
+      "boardName": "Waveshare ESP32-S3-RGB-Matrix",
+      "flashMB": 32,
+      "version": "1.32.0",
       "chipFamily": "ESP32-S3",
       "parts": [
-        {
-          "path": "firmware/bootloader.bin",
-          "offset": 0
-        },
-        {
-          "path": "firmware/partitions.bin",
-          "offset": 32768
-        },
-        {
-          "path": "firmware/boot_app0.bin",
-          "offset": 57344
-        },
-        {
-          "path": "firmware/Ambi.bin",
-          "offset": 65536
-        }
+        { "path": "firmware/bootloader.bin", "offset": 0 },
+        { "path": "firmware/partitions.bin", "offset": 32768 },
+        { "path": "firmware/boot_app0.bin", "offset": 57344 },
+        { "path": "firmware/Ambi.bin", "offset": 65536 }
+      ]
+    },
+    {
+      "board": "matrixportal",
+      "boardName": "Adafruit MatrixPortal S3",
+      "flashMB": 8,
+      "version": "1.51.0",
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        { "path": "firmware/matrixportal/bootloader.bin", "offset": 0 },
+        { "path": "firmware/matrixportal/partitions.bin", "offset": 32768 },
+        { "path": "firmware/matrixportal/boot_app0.bin", "offset": 57344 },
+        { "path": "firmware/matrixportal/Ambi.bin", "offset": 65536 }
       ]
     }
   ]
