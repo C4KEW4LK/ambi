@@ -66,7 +66,7 @@ static const int MAX_PANEL_W = 256;  // whole chain
 // panel a fifth of its light. A 128x64 panel at full white can draw over 6 A: set the supply's rating.
 #define MAX_BRIGHTNESS 255
 #define TARGET_FPS 50
-#define FW_VERSION "1.51.1"
+#define FW_VERSION "1.51.2"
 
 // Buttons on the U8 header (pin 1 = IO45, pin 2 = IO46, pin 3 = 3V3, pin 4 = GND).
 // The board has 10k pull-downs on both, so wire each button between its IO pin and 3V3.
@@ -970,7 +970,7 @@ void autoOrient(float dt) {
 const float PANEL_WHITE_A = 5.0f;  // estimated draw of a 128x64 P2 panel, full white at brightness 255
 const float BOARD_A = 0.35f;       // driver board + WiFi
 float powerScale = 1.f;         // 0..1 applied on top of the brightness setting
-uint8_t appliedBrightness = 255;
+int appliedBrightness = -1;     // what the panel was last given (-1: nothing yet, so the first call always sends it)
 float powerEstimate = 0;        // amps, last frame (for the web page)
 
 // Changing the panel brightness rewrites its whole DMA buffer, so the power limit only nudges it
