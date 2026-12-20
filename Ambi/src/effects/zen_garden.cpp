@@ -8,8 +8,11 @@ namespace fx {
 // clear of each rock, then a small rake circles every rock to leave rings round it. Each tine carves its
 // own groove along the path the rake actually takes, with the small wobble of a hand, so neighbouring
 // passes meet with slight seams as real ones do. After a long pause, a new garden.
-// Amount = rocks, amount2 = rake (wide, or the small one for everything), amount3 = pattern (straight,
-// waves), amount4 = line size (groove spacing 2..6 px at 64 px high), flag = lantern, flag2 = pagoda.
+// Between strokes the rake is carried, lifted, to where the next one starts. Once done the garden rests
+// a while, then fades into a new one.
+// Amount = rocks, amount2 = rake (wide, or the small one for everything), amount3 = how long the finished
+// garden stays, amount4 = line size (groove spacing 2..6 px at 64 px high), flag = lantern, flag2 = pagoda,
+// flag3 = wavy lines.
 class ZenGarden : public Effect {
   static const int MAXO = 8;
   struct Obj { float cx, cy, r, hgt, tone; int kind; bool moss; };  // kind 0 rock, 1 lantern, 2 pagoda
@@ -32,6 +35,10 @@ class ZenGarden : public Effect {
   float wob[2 * 16];         // per line stroke: wobble phases
   float a0[MAXO];            // per ring: starting angle
   int pattern = 0;
+  // carrying the rake to the next stroke: from (fx0, fy0) facing fa0, to the start of the stroke
+  bool carry = false;
+  float cpos = 0, clen = 1, fx0 = 0, fy0 = 0, fa0 = 0, fhalf = 0;
+  int fnt = 4;
   int sizeIdx = -1;          // the Line size the garden was laid out with
 
   float lineY(int li, float x) const {
@@ -89,7 +96,7 @@ class ZenGarden : public Effect {
     static const int NR[5] = {2, 3, 4, 5, 6};
     const int rocks = NR[optIndex(p.amount, 5)];
     nTines = optIndex(p.amount2, 2) == 1 ? 3 : 4;
-    pattern = optIndex(p.amount3, 2);
+    pattern = p.flag3 ? 1 : 0;
     int kinds[MAXO], nk = 0;
     if (p.flag) kinds[nk++] = 1;
     if (p.flag2) kinds[nk++] = 2;
@@ -139,7 +146,7 @@ class ZenGarden : public Effect {
     if (nLines > 16) nLines = 16;
     for (int i = 0; i < 2 * nLines; i++) wob[i] = rng.f() * 6.28f;
     for (int m = 0; m < no; m++) a0[m] = rng.f() * 6.28f;
-    stroke = 0; startStroke();
+    stroke = 0; startStroke(); carry = false;
   }
   void put(int x, int y, Col c, uint8_t a) {
     if (x < 0 || y < 0 || x >= W || y >= H) return;
@@ -205,15 +212,45 @@ class ZenGarden : public Effect {
       }
   }
   void startStroke() { pos = prev = 0; }
+  // where the rake is on stroke st at pos along it: centre, direction, half width, tines
+  bool pose(int st, float at, float& cx, float& cy, float& tx, float& ty, float& half, int& nt) const {
+    if (st < nLines) {
+      const int dir = st % 2 == 0 ? 1 : -1;
+      half = nTines * s * 0.5f;
+      cx = dir > 0 ? at - half - 2 : W + half + 2 - at; cy = lineY(st, cx);
+      tx = (float)dir; ty = 0; nt = nTines;
+      return true;
+    }
+    const int o = st - nLines;
+    if (o >= no) return false;
+    const float rc = ob[o].r + RZ * 0.5f, an = a0[o] + at;
+    cx = ob[o].cx + fcos(an) * rc; cy = ob[o].cy + fsin(an) * rc / SQ;
+    tx = -fsin(an); ty = fcos(an) / SQ;
+    const float l = sqrtf(tx * tx + ty * ty); tx /= l; ty /= l;
+    half = RZ * 0.5f; nt = 3;
+    return true;
+  }
+  // a stroke is done: carry the rake from where it is to the start of the next one (if there is one)
+  void nextStroke() {
+    float cx, cy, tx, ty, half; int nt;
+    const bool had = pose(stroke, pos, cx, cy, tx, ty, half, nt);
+    stroke++; startStroke();
+    float nx, ny, ntx, nty, nh; int nn;
+    if (!had || !pose(stroke, 0, nx, ny, ntx, nty, nh, nn)) return;
+    fx0 = cx; fy0 = cy; fa0 = atan2f(ty, tx); fhalf = half; fnt = nt;
+    clen = hypotf(nx - cx, ny - cy); cpos = 0;
+    carry = clen > 1.f;
+  }
   // advance the rake by dist; true when every stroke is done
   bool rake(float dist) {
+    if (carry) { cpos += dist * 1.5f; if (cpos >= clen) carry = false; return false; }  // a little quicker, lifted
     if (stroke < nLines) {
       const int li = stroke, dir = li % 2 == 0 ? 1 : -1;
       const float half = nTines * s * 0.5f, len = W + 2 * half + 4;
       prev = pos; pos = fminf(len, pos + dist);
       const float xa = dir > 0 ? prev - half - 2 : W + half + 2 - prev, xb = dir > 0 ? pos - half - 2 : W + half + 2 - pos;
       stampLine(li, xa, xb);
-      if (pos >= len) { stroke++; startStroke(); }
+      if (pos >= len) nextStroke();
       return false;
     }
     const int o = stroke - nLines;
@@ -221,7 +258,7 @@ class ZenGarden : public Effect {
     const float rc = ob[o].r + RZ * 0.5f, end = 6.2831853f * 1.06f;
     prev = pos; pos = fminf(end, pos + dist / rc);
     stampRing(o, prev, pos);
-    if (pos >= end) { stroke++; startStroke(); }
+    if (pos >= end) nextStroke();
     return false;
   }
   struct Pal { Col sand; };
@@ -257,7 +294,12 @@ class ZenGarden : public Effect {
         if (rake(speed * dt)) { phase = 1; ph = 0; }
         break;
       }
-      case 1: ph += dt; if (ph > 40.f) { phase = 2; ph = 0; } break;
+      case 1: {  // resting: for the chosen time (real time, whatever the speed)
+        static const float REST[5] = {40.f, 120.f, 300.f, 900.f, 3600.f};
+        ph += p.realDt > 0 ? p.realDt : dt;
+        if (ph > REST[optIndex(p.amount3, 5)]) { phase = 2; ph = 0; }
+        break;
+      }
       case 2: ph += dt; fade = fmaxf(0.f, 1.f - ph / 1.5f); if (ph > 1.5f) { layout(p); phase = 3; ph = 0; } break;
       case 3: ph += dt; fade = fminf(1.f, ph / 1.5f); if (ph > 1.5f) { phase = 0; fade = 1; } break;
     }
@@ -284,25 +326,22 @@ class ZenGarden : public Effect {
     if (phase != 0) return;
     // the rake: a bar across its path with tines, the handle trailing behind and up
     const Col wood = mul({150, 100, 55}, fade), tine = mul({90, 60, 35}, fade);
-    float cx, cy, tx, ty, half;
-    if (stroke < nLines) {
-      const int li = stroke, dir = li % 2 == 0 ? 1 : -1;
-      half = nTines * s * 0.5f;
-      cx = dir > 0 ? pos - half - 2 : W + half + 2 - pos; cy = lineY(li, cx);
-      tx = (float)dir; ty = 0;
-    } else {
-      const int o = stroke - nLines;
-      if (o >= no) return;
-      const float rc = ob[o].r + RZ * 0.5f, an = a0[o] + pos;
-      cx = ob[o].cx + fcos(an) * rc; cy = ob[o].cy + fsin(an) * rc / SQ;
-      tx = -fsin(an); ty = fcos(an) / SQ;
-      const float l = sqrtf(tx * tx + ty * ty); tx /= l; ty /= l;
-      half = RZ * 0.5f;
+    float cx, cy, tx, ty, half; int nt;
+    if (!pose(stroke, pos, cx, cy, tx, ty, half, nt)) return;
+    if (carry) {  // on its way there: turning round to face the next stroke as it goes
+      const float t = smoothstepf(0.f, 1.f, cpos / clen);
+      cx = lerpf(fx0, cx, t); cy = lerpf(fy0, cy, t);
+      float da = atan2f(ty, tx) - fa0;
+      while (da > 3.14159265f) da -= 6.2831853f;
+      while (da < -3.14159265f) da += 6.2831853f;
+      const float an = fa0 + da * t;
+      tx = fcos(an); ty = fsin(an);
+      half = lerpf(fhalf, half, t);
+      if (t < 0.5f) nt = fnt;
     }
     const float nx = -ty, ny = tx;  // across the path (squashed a little on the ground)
     blendLine(out, W, H, cx - nx * half, cy - ny * half / SQ, cx + nx * half, cy + ny * half / SQ, wood, 1.f);
     blendLine(out, W, H, cx - nx * half + tx * 0.5f, cy - ny * half / SQ, cx + nx * half + tx * 0.5f, cy + ny * half / SQ, wood, 1.f);
-    const int nt = stroke < nLines ? nTines : 3;
     for (int j = 0; j < nt; j++) {
       const float a = (j - (nt - 1) * 0.5f) * s;
       splat4(out, W, H, cx + nx * a + tx * 1.2f, cy + ny * a / SQ + ty * 1.2f, tine, 0.9f);
@@ -327,4 +366,4 @@ FX_REGISTER(zengarden, fx::effect<fx::ZenGarden>("zengarden", "Zen garden")
     .amount4(50)
     .flag(1)
     .flag2(0)
-    .card(R"card(tog2:'Stone lantern',tog3:'Stone pagoda',cl:['Shadow','Gravel','Highlights'],amt:'Rocks',amtOpts:['2','3','4','5','6'],amt2:'Rake',amt2Opts:['Wide rake for the lines','Small rake for everything'],amt3:'Lines',amt3Opts:['Straight','Waves'],amt4:'Line size',amt4Opts:['2 px','3 px','4 px','5 px','6 px'],pals:[['Pale sand','#a08c64','#cec09e'],['White gravel','#b4b4aa','#e1e1da'],['Grey gravel','#6e6e6c','#969694'],['Golden sand','#a07840','#deb978'],['Red earth','#82462e','#be6e50'],['Dark slate','#32343a','#50525a'],['Moonlit','#4a5670','#7887a5'],['Pink sand','#a87870','#e1b9b4']])card"));
+    .card(R"card(tog2:'Stone lantern',tog3:'Stone pagoda',cl:['Shadow','Gravel','Highlights'],amt:'Rocks',amtOpts:['2','3','4','5','6'],amt2:'Rake',amt2Opts:['Wide rake for the lines','Small rake for everything'],tog4:'Wavy lines',amt3:'New garden after',amt3Opts:['40 s','2 min','5 min','15 min','1 hour'],amt4:'Line size',amt4Opts:['2 px','3 px','4 px','5 px','6 px'],pals:[['Pale sand','#a08c64','#cec09e'],['White gravel','#b4b4aa','#e1e1da'],['Grey gravel','#6e6e6c','#969694'],['Golden sand','#a07840','#deb978'],['Red earth','#82462e','#be6e50'],['Dark slate','#32343a','#50525a'],['Moonlit','#4a5670','#7887a5'],['Pink sand','#a87870','#e1b9b4']])card"));
