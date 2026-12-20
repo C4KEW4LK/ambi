@@ -46,6 +46,7 @@ details#adv[open]{display:grid;gap:10px}
     <h2>Flash it</h2>
     <ol>
       <li>Plug the board in with a USB-C data cable and press <b>Connect</b>. Pick <code>USB JTAG/serial debug unit</code>.</li>
+      <li>Optional: enter your home WiFi so the panel joins it straight away. Leave it blank to keep the network already saved (or to set it later from the panel's own network).</li>
       <li>Press <b>Flash Ambi</b>. The board restarts when it's done.</li>
     </ol>
     <div class="bar" style="margin-top:14px">
@@ -54,6 +55,10 @@ details#adv[open]{display:grid;gap:10px}
       <button class="acc" id="flash" disabled>Flash Ambi</button>
       <progress id="prog" max="100" value="0" hidden></progress>
     </div>
+    <div class="bar" style="margin-top:10px">
+      <label>WiFi network <input type="text" id="wifiSsid" maxlength="32" autocomplete="off" spellcheck="false" style="background:#121017;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px;width:170px"></label>
+      <label>WiFi password <input type="password" id="wifiPass" maxlength="64" autocomplete="off" style="background:#121017;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px;width:170px"></label>
+    </div>
     <p id="status" class="sub" style="margin:10px 0 0"></p>
     <details id="adv">
       <summary>Advanced</summary>
@@ -61,8 +66,8 @@ details#adv[open]{display:grid;gap:10px}
       <div class="bar">
         <label><input type="checkbox" id="erase"> Erase all flash first</label>
         <label><input type="checkbox" id="noreset"> Board already in BOOT mode (no auto reset)</label>
-        <label class="cfgOpt">Update password <input type="password" id="usbPw" placeholder="blank = keep current" style="background:#121017;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px;width:170px"></label>
-        <label class="cfgOpt">WiFi at power-up <select id="wifiMode"><option value="0" selected>Always on</option><option value="1">Off until A + B are held for 3 s</option></select></label>
+        <label>Update password <input type="password" id="usbPw" placeholder="blank = keep current" style="background:#121017;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px;width:170px"></label>
+        <label>WiFi at power-up <select id="wifiMode"><option value="0" selected>Always on</option><option value="1">Off until A + B are held for 3 s</option></select></label>
         <label>Speed <select id="baud"><option>115200</option><option selected>460800</option><option>921600</option></select></label>
         <label><input type="checkbox" id="debug"> Debug detail</label>
       </div>
@@ -143,8 +148,6 @@ function showBoard() {
   const b = board();
   $("fwBadge").textContent = "v" + b.version;
   document.title = `Ambi Flasher v${b.version}`;
-  // the settings block lives in a FAT partition; a board whose partition table has none can't read it
-  for (const el of document.querySelectorAll(".cfgOpt")) el.hidden = !b.cfgAddr;
 }
 $("board").onchange = () => { showBoard(); line(`Board: ${board().name}, firmware ${board().version}`); };
 showBoard();
@@ -204,17 +207,22 @@ $("flash").onclick = async () => {
     const b = board();
     if (flashMB && flashMB < b.flashMB) throw new Error(`this board has ${flashMB} MB of flash, but the ${b.name} firmware needs ${b.flashMB} MB. Choose the right Board.`);
     const fileArray = boardFiles(b).map(f => ({ data: f.data, address: f.address }));
-    if (b.cfgAddr) {
-      // settings block read by the firmware at boot: "LPCF", version 1, WiFi mode, a new generation
-      // number (so it is applied once after this flash), rest 0xFF
-      const cfg = new Uint8Array(4096).fill(0xff);
-      cfg.set([0x4c, 0x50, 0x43, 0x46, 2, +$("wifiMode").value, 0, 0]);
-      new DataView(cfg.buffer).setUint32(8, (Date.now() / 1000) >>> 0, true);
-      const pw = new TextEncoder().encode($("usbPw").value.slice(0, 40));
-      if (pw.length) { cfg.set(pw, 12); cfg[12 + pw.length] = 0; }  // blank: left as 0xFF = keep the current password
-      fileArray.push({ data: cfg, address: fwInfo.cfgAddr });
-      line(`  settings: WiFi ${+$("wifiMode").value ? "off until A + B are held" : "always on"} (block at 0x${fwInfo.cfgAddr.toString(16)})`);
-    }
+    // settings block read by the firmware at boot (FlashCfg in Ambi.ino): "LPCF", version 3, WiFi mode,
+    // a new generation number (so it is applied once after this flash), update password at 12 (41 bytes),
+    // WiFi network at 53 (33), its password at 86 (65); a text left as 0xFF means keep the current one
+    const enc = new TextEncoder();
+    const ssid = enc.encode($("wifiSsid").value.trim()), wpass = enc.encode($("wifiPass").value);
+    if (ssid.length > 32) throw new Error("the WiFi network name is longer than 32 bytes");
+    if (wpass.length > 64) throw new Error("the WiFi password is longer than 64 bytes");
+    if (wpass.length && wpass.length < 8) throw new Error("a WiFi password has at least 8 characters (leave it blank for an open network)");
+    const cfg = new Uint8Array(4096).fill(0xff);
+    cfg.set([0x4c, 0x50, 0x43, 0x46, 3, +$("wifiMode").value, 0, 0]);
+    new DataView(cfg.buffer).setUint32(8, (Date.now() / 1000) >>> 0, true);
+    const pw = enc.encode($("usbPw").value.slice(0, 40));
+    if (pw.length) { cfg.set(pw, 12); cfg[12 + pw.length] = 0; }
+    if (ssid.length) { cfg.set(ssid, 53); cfg[53 + ssid.length] = 0; cfg.set(wpass, 86); cfg[86 + wpass.length] = 0; }
+    fileArray.push({ data: cfg, address: b.cfgAddr });
+    line(`  settings: WiFi ${+$("wifiMode").value ? "off until A + B are held" : "always on"}, network ${ssid.length ? $("wifiSsid").value.trim() : "unchanged"} (block at 0x${b.cfgAddr.toString(16)})`);
     line(`  ${b.name}, firmware ${b.version}`);
     if ($("erase").checked) {
       step(`Erasing all flash (${b.flashMB} MB can take ${b.flashMB > 8 ? "1-3 minutes" : "up to a minute"})`);

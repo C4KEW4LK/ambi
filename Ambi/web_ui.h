@@ -596,7 +596,9 @@ function render(){
  const RN=['Horizontal','Vertical','Horizontal (flipped)','Vertical (flipped)'];
  $('sensed').textContent=!I.ok?'':(I.sensed<0?'lying flat':RN[I.sensed]);
  if(document.activeElement!==$('ioff'))$('ioff').value=I.offset;
- $('imuState').textContent=!I.ok?'not found':'';
+ {const H=I.health??(I.ok?3:0);
+  $('imuState').textContent=I.chip+': '+['not found','connected, but not sending readings','connected, readings look wrong ('+I.g+' g, expected about 1 g)','connected and working ('+I.g+' g)'][H];
+  $('imuState').style.color=H==3?'var(--ok,#5fd38d)':'var(--err,#ff6b6b)';}
  $('wifiState').textContent=S.wifi.sta?'connected, '+S.wifi.ip:'access point mode';
  if(document.activeElement!==$('ssid')&&!$('ssid').dataset.touched)$('ssid').value=S.wifi.ssid;
  if(document.activeElement!==$('wod'))$('wod').value=S.wifi.wod;

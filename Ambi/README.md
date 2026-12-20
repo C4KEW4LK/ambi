@@ -21,7 +21,7 @@ lava lamp (optional lamp-shaped crop when vertical), fire, candles, wave machine
 
 **Alternative driver:** ESP32 Trinity (classic ESP32). Select `BOARD_TRINITY`. Works, but 128 x 64 with double buffering is close to the classic ESP32's RAM limit; the S3 board has headroom.
 
-**Adafruit MatrixPortal S3:** build in Arduino with **Adafruit MatrixPortal ESP32-S3**, **QSPI PSRAM**, **Default (3MB APP/1.5MB SPIFFS)** and USB CDC enabled. Board selection sets the display pins and LIS3DH accelerometer driver. For a 1/32-scan panel, set the physical address-E jumper to the pin specified by the panel maker. Use the two-position IMU calibration after mounting. WiFi and live preview with an active panel still need hardware verification. The DMA library documents WiFi interference on this board. The browser flasher has a MatrixPortal build (choose it under Board; it is also picked from the 8 MB flash when you connect). Its WiFi-at-power-up and update-password options are Waveshare only. [Adafruit board guide](https://learn.adafruit.com/adafruit-matrixportal-s3/pinouts) · [DMA library](https://github.com/mrcodetastic/ESP32-HUB75-MatrixPanel-DMA)
+**Adafruit MatrixPortal S3:** build in Arduino with **Adafruit MatrixPortal ESP32-S3**, **QSPI PSRAM**, **Default (3MB APP/1.5MB SPIFFS)** and USB CDC enabled. Board selection sets the display pins and LIS3DH accelerometer driver. For a 1/32-scan panel, set the physical address-E jumper to the pin specified by the panel maker. Use the two-position IMU calibration after mounting. WiFi and live preview with an active panel still need hardware verification. The DMA library documents WiFi interference on this board. The browser flasher has a MatrixPortal build (choose it under Board; it is also picked from the 8 MB flash when you connect). [Adafruit board guide](https://learn.adafruit.com/adafruit-matrixportal-s3/pinouts) · [DMA library](https://github.com/mrcodetastic/ESP32-HUB75-MatrixPanel-DMA)
 
 ### Optional I²C sensors on either board
 
@@ -39,7 +39,7 @@ Connect sensor GND, 3.3 V, SDA and SCL to the shared I²C bus. MatrixPortal's ST
 
 ## Flashing from the browser
 
-`../webflash/` is a Web Serial flasher (esptool-js, bundled locally), also at https://c4kew4lk.github.io/ambi/ (USB only: updating over WiFi needs the local copy). Run `../webflash/serve.sh`, open http://localhost:8723 in Chrome or Edge, and press Connect. On Linux your user must be in the `dialout` group. Updates keep your settings unless you tick Erase. (Updating from a LavaPanel version, 1.25 or earlier, keeps the WiFi, panel and weather settings but starts every effect from its defaults.)
+`../webflash/` is a Web Serial flasher (esptool-js, bundled locally), also at https://c4kew4lk.github.io/ambi/ (USB only: updating over WiFi needs the local copy). Run `../webflash/serve.sh`, open http://localhost:8723 in Chrome or Edge, and press Connect. You can enter your home WiFi network and password before flashing, so the panel joins it straight away (blank keeps the saved network). On Linux your user must be in the `dialout` group. Updates keep your settings unless you tick Erase (under Advanced). A fresh panel starts on the Lava lamp. (Updating from a LavaPanel version, 1.25 or earlier, keeps the WiFi, panel and weather settings but starts every effect from its defaults.)
 
 ## Flashing (Arduino IDE)
 
@@ -90,11 +90,11 @@ Eleven effects show the time (from the internet, or the clock chip when offline)
 
 ## WiFi on demand
 
-The flasher asks for **WiFi at power-up**: *Always on* (default) or *Off until the WiFi button is held for 3 s*. In the second mode WiFi stays off until you hold the WiFi button, and turns itself off after 10 minutes without page use. Change it later in Setup (applies from the next restart). The clock keeps time from the board's PCF85063 clock chip while WiFi is off; it is set from internet or phone time whenever available.
+The flasher's Advanced section has **WiFi at power-up**: *Always on* (default) or *Off until the WiFi button is held for 3 s*. In the second mode WiFi stays off until you hold the WiFi button, and turns itself off after 10 minutes without page use. Change it later in Setup (applies from the next restart). The clock keeps time from the board's PCF85063 clock chip while WiFi is off; it is set from internet or phone time whenever available.
 
 ## Setup page (no recompiling needed)
 
-The web page's **Setup** section sets the WiFi network, calibrates the motion sensor (stand it up the normal wide way, Step 1; lay it flat screen-up, Step 2) and picks the panel driver chip (Generic, FM6126A, ICN2038S...) and clock phase. Auto-orient is a switch under Brightness; it pauses while the tilt tank is on so the liquid can flow.
+The web page's **Setup** section sets the WiFi network, calibrates the motion sensor (its heading shows the chip and whether it is connected and sending sensible readings, about 1 g at rest; stand it up the normal wide way, Step 1; lay it flat screen-up, Step 2) and picks the panel driver chip (Generic, FM6126A, ICN2038S...) and clock phase. Auto-orient is a switch under Brightness; it pauses while the tilt tank is on so the liquid can flow.
 
 **Display output while using the web page:** in Setup, choose Lower panel clock (5 MHz, default), Normal, or Pause panel output. The lower clock keeps the picture visible at a lower refresh rate. Pause blanks the panel and stops its clock while the web preview continues. Opening the page or using its controls activates the setting. After five seconds without interaction, the panel resumes its configured output. Background polling and live preview requests do not extend the timer.
 

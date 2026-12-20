@@ -28,7 +28,13 @@ struct Cal {
 static const uint32_t CAL_MAGIC = 0x51A8C001;
 
 static uint8_t addr = 0;
-static bool ok = false;
+static bool ok = false;            // found and set up at boot
+static uint32_t lastRead = 0;      // millis() of the last good sample (0: none yet)
+#ifdef ARDUINO_ADAFRUIT_MATRIXPORTAL_ESP32S3
+static const char* const CHIP = "LIS3DH";
+#else
+static const char* const CHIP = "QMI8658";
+#endif
 static float raw[3] = {0, 0, 0};   // latest sample, g, sensor frame
 static float lp[3] = {0, 0, 0};    // low-passed (~0.15 s), g, sensor frame
 static bool primed = false;
@@ -67,6 +73,7 @@ static bool begin() {
   addr = 0x19;
   uint8_t id;
   ok = rd(0x0f, &id, 1) && id == 0x33 && wr(0x23, 0x98) && wr(0x20, 0x57);  // BDU, ±4 g, high resolution, 100 Hz
+  Serial.printf("LIS3DH at 0x19: %s\n", ok ? "ok" : "not found");
   return ok;
 #else
   const uint8_t cands[] = {0x6B, 0x6A};
@@ -104,6 +111,7 @@ static void update(float dt) {
   if (!rd(AX_L, b, 6)) return;
   for (int i = 0; i < 3; i++) raw[i] = (int16_t)(b[2 * i] | (b[2 * i + 1] << 8)) * (1.f / 8192.f);  // 4 g range
 #endif
+  lastRead = millis();
   if (!primed) { memcpy(lp, raw, sizeof(lp)); primed = true; }
   float k = dt / (0.15f + dt);
   for (int i = 0; i < 3; i++) lp[i] += (raw[i] - lp[i]) * k;
@@ -123,6 +131,15 @@ static void gravityPanel(float* g, bool smooth) {
 }
 
 static bool calibrated() { return cal.magic == CAL_MAGIC; }
+// Total acceleration (low-passed), g: about 1 when the sensor is working and the panel is still.
+static float magnitude() { return sqrtf(lp[0] * lp[0] + lp[1] * lp[1] + lp[2] * lp[2]); }
+// 0 not found at boot, 1 found but no readings for 2 s, 2 readings but not near 1 g, 3 working
+static int health() {
+  if (!ok) return 0;
+  if (!lastRead || millis() - lastRead > 2000) return 1;
+  const float m = magnitude();
+  return m > 0.6f && m < 1.4f ? 3 : 2;
+}
 
 static void norm(float* v) {
   float l = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);

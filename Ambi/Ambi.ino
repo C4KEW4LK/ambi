@@ -66,7 +66,7 @@ static const int MAX_PANEL_W = 256;  // whole chain
 // panel a fifth of its light. A 128x64 panel at full white can draw over 6 A: set the supply's rating.
 #define MAX_BRIGHTNESS 255
 #define TARGET_FPS 50
-#define FW_VERSION "1.51.0"
+#define FW_VERSION "1.51.1"
 
 // Buttons on the U8 header (pin 1 = IO45, pin 2 = IO46, pin 3 = 3V3, pin 4 = GND).
 // The board has 10k pull-downs on both, so wire each button between its IO pin and 3V3.
@@ -728,6 +728,7 @@ void loadSettings() {
   movePrefs();
   prefs.begin(PREFS_NS, true);
   readSlotTable();  // the per-effect settings below are in this layout until settleSlots()
+  const bool fresh = !numSlots;
   defaultEffectSettings(); defaultAmount3(); defaultFlag3(); defaultSubCycles(); defaultCustom();
   if (numSlots) {  // (no layout: a fresh panel, every effect at its defaults)
     if (prefs.getBytesLength("cfg") == sizeof(Settings)) prefs.getBytes("cfg", &cfg, sizeof(Settings));
@@ -783,20 +784,24 @@ void loadSettings() {
   if (hw.driver >= NUM_DRIVERS) hw.driver = 0;
   if (hw.blank > 8) hw.blank = 2;
   settleSlots();
+  if (fresh) { const int lava = modeById("lava"); if (lava >= 0) cfg.mode = lava; }  // a fresh panel starts on the lava lamp
   cfg.mode %= NUM_MODES;
   cfg.tz %= NUM_TZ;
   cfg.rotation &= 3;
 }
-// Settings chosen in the web flasher: a 4 KB block in the last sector of the (unused) FAT partition.
+// Settings chosen in the web flasher: a 4 KB block in the last sector of the (unused) FAT partition,
+// or of the (unused) SPIFFS partition on boards without one (MatrixPortal S3).
 // Applied once per flash (the flasher writes a new generation number each time), then the saved
-// settings take over, so Setup can still change them.
-struct FlashCfg { char magic[4]; uint8_t ver, wifiMode, pad[2]; uint32_t gen; char otaPw[41]; };  // ver 2 adds the password
+// settings take over, so Setup can still change them. Text fields starting 0xFF (or empty) mean keep.
+// ver 2 adds the update password, ver 3 the home WiFi network.
+struct FlashCfg { char magic[4]; uint8_t ver, wifiMode, pad[2]; uint32_t gen; char otaPw[41]; char ssid[33]; char pass[65]; };
 void readFlashConfig() {
   const esp_partition_t* part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_FAT, nullptr);
+  if (!part) part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, nullptr);
   if (!part) return;
   FlashCfg fc;
   if (esp_partition_read(part, part->size - 4096, &fc, sizeof(fc)) != ESP_OK) return;
-  if (memcmp(fc.magic, "LPCF", 4) != 0 || fc.ver < 1 || fc.ver > 2) return;
+  if (memcmp(fc.magic, "LPCF", 4) != 0 || fc.ver < 1 || fc.ver > 3) return;
   prefs.begin(PREFS_NS, false);
   if (prefs.getUInt("fcgen", 0) != fc.gen) {
     wifiOnDemand = fc.wifiMode ? 1 : 0;
@@ -807,6 +812,15 @@ void readFlashConfig() {
       otaPw = fc.otaPw;
       prefs.putString("otapw", otaPw);
       Serial.println("Flasher settings: update password set");
+    }
+    if (fc.ver >= 3 && fc.ssid[0] != (char)0xFF && fc.ssid[0]) {  // blank = keep the current network
+      fc.ssid[32] = 0; fc.pass[64] = 0;
+      if (fc.pass[0] == (char)0xFF) fc.pass[0] = 0;
+      wifiSsid = fc.ssid;
+      wifiPass = fc.pass;
+      prefs.putString("ssid", wifiSsid);
+      prefs.putString("pass", wifiPass);
+      Serial.printf("Flasher settings: WiFi network %s\n", wifiSsid.c_str());
     }
     Serial.printf("Flasher settings applied: WiFi %s\n", wifiOnDemand ? "on demand" : "always on");
   }
@@ -1600,7 +1614,8 @@ String stateJson() {
   s += ",\"size\":\"" + String(LW) + "x" + String(LH) + "\"";
   s += ",\"imu\":{\"ok\":" + String(imu::ok ? 1 : 0) + ",\"cal\":" + String(imu::calibrated() ? 1 : 0) +
        ",\"step1\":" + String(imu::cal.step1) + ",\"auto\":" + String(cfg.autoRotate) +
-       ",\"offset\":" + String(imu::offset) + ",\"sensed\":" + String(sensedRotation()) + "}";
+       ",\"offset\":" + String(imu::offset) + ",\"sensed\":" + String(sensedRotation()) +
+       ",\"chip\":\"" + imu::CHIP + "\",\"health\":" + String(imu::health()) + ",\"g\":" + String(imu::magnitude(), 2) + "}";
   s += ",\"panel\":" + String(display ? 1 : 0);
   {
     const fx::GlobeSettings& g = cfg.globe;
