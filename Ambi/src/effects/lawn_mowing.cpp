@@ -24,6 +24,7 @@ class LawnMowing : public Effect {
   float along = 0, ph = 0, S = 8, k = 1, grow = 0;
   float mx = 0, my = 0, mdx = 1, mdy = 0;     // the mower
   float pdx = 1, pdy = 0;                     // its direction at the end of the last leg
+  float pex = 0, pey = 0;                     // where the last leg ended
   bool joined = false;                        // this leg starts where the last ended: turn smoothly
   struct Bit { float x, y, z, vx, vy, vz, life; };  // clippings, thrown snow, falling snow
   static const int NBIT = 120;
@@ -38,7 +39,9 @@ class LawnMowing : public Effect {
     static const float SW[3] = {6, 8, 10};
     S = SW[optIndex(p.amount2, 3)] * k;
     nleg = 0; leg = 0; along = 0; joined = false;
-    const float m = S;  // run out past the edges
+    // run out past the edges far enough that the whole machine (handle 8/7 S behind, deck S/2 ahead) is
+    // out of sight while it turns round
+    const float m = S * 1.5f + 2.f;
     if (pat == STRIPES || pat == CHECKER) {
       int n = 0;
       for (float y = S * 0.5f; y < H + S * 0.5f; y += S, n++)
@@ -68,15 +71,19 @@ class LawnMowing : public Effect {
     }
     if (nleg) { mx = legs[0].x0; my = legs[0].y0; }
   }
-  // cut a square S across under the mower, facing (dx, dy)
+  // the machine is drawn as wide as the stripe it cuts (its deck is S across): this is its scale
+  float ms() const { return S / 7.f; }
+  // cut the grass under the mower, facing (dx, dy): S across, from behind it up to the front of its deck
+  // (never ahead of it or out to its sides)
   void stamp(float cx, float cy, float dx, float dy, int layer) {
-    const float h = S * 0.5f;
+    const float h = S * 0.5f, front = (surface == 1 ? 3.4f : 3.f) * ms();
     const int8_t tone = (int8_t)clampf(100.f * (dx * 0.9f + dy * 0.55f), -100.f, 100.f);
     for (int y = (int)(cy - h - 1); y <= (int)(cy + h + 1); y++)
       for (int x = (int)(cx - h - 1); x <= (int)(cx + h + 1); x++) {
         if (x < 0 || y < 0 || x >= W || y >= H) continue;
         const float px = x + 0.5f - cx, py = y + 0.5f - cy;
-        if (fabsf(px * dx + py * dy) > h || fabsf(-px * dy + py * dx) > h) continue;
+        const float u = px * dx + py * dy;
+        if (u < -h || u > front || fabsf(-px * dy + py * dx) > h) continue;
         cut[layer][y * W + x] = tone == UNCUT ? UNCUT - 1 : tone;
       }
   }
@@ -149,10 +156,18 @@ class LawnMowing : public Effect {
           float ex = dx, ey = dy;
           const float a = along + s;
           if (joined && a < S) {  // turning: swing round from the last leg's direction
-            const float t = a / S;
-            ex = lerpf(pdx, dx, t); ey = lerpf(pdy, dy, t);
-            const float l = sqrtf(ex * ex + ey * ey);
-            if (l > 1e-3f) { ex /= l; ey /= l; } else { ex = dx; ey = dy; }
+            // through the angle between them; a U-turn swings round towards where the new leg starts
+            // (blending the two directions would leave it facing backwards, handle first, then flip it)
+            const float a0 = atan2f(pdy, pdx);
+            float da = atan2f(dy, dx) - a0;
+            while (da > 3.14159265f) da -= 6.2831853f;
+            while (da < -3.14159265f) da += 6.2831853f;
+            if (fabsf(da) > 3.f) {
+              const float ox = L.x0 - pex, oy = L.y0 - pey;
+              da = pdx * oy - pdy * ox >= 0.f ? 3.14159265f : -3.14159265f;
+            }
+            const float an = a0 + da * smoothstepf(0.f, 1.f, a / S);
+            ex = fcos(an); ey = fsin(an);
           }
           stamp(L.x0 + dx * a, L.y0 + dy * a, ex, ey, L.layer);
           mdx = ex; mdy = ey;
@@ -160,7 +175,7 @@ class LawnMowing : public Effect {
         along += d; dist -= d;
         mx = L.x0 + dx * along; my = L.y0 + dy * along;
         if (along >= len - 1e-3f) {
-          pdx = dx; pdy = dy;
+          pdx = dx; pdy = dy; pex = L.x1; pey = L.y1;
           leg++; along = 0;
           joined = leg < nleg && fabsf(legs[leg].x0 - L.x1) + fabsf(legs[leg].y0 - L.y1) < S * 1.5f && legs[leg].layer == L.layer;
         }
@@ -262,7 +277,7 @@ class LawnMowing : public Effect {
     }
     if (phase != 0) return;
     // the machine, seen from above: body, engine (mower) or auger (snow blower), wheels, the handle behind
-    const float fx = mdx, fy = mdy, rx = -mdy, ry = mdx, sk = k < 1 ? 1 : k;
+    const float fx = mdx, fy = mdy, rx = -mdy, ry = mdx, sk = ms();
     const float R = 9.f * sk;
     for (int y = (int)(my - R); y <= (int)(my + R); y++)
       for (int x = (int)(mx - R); x <= (int)(mx + R); x++) {
