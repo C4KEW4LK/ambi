@@ -31,6 +31,10 @@ td,th{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertic
 th{color:var(--dim);font-weight:500;font-size:12.5px;letter-spacing:.4px;text-transform:uppercase}
 .pin{font:13px var(--mono);white-space:nowrap}.tbl{overflow-x:auto}
 a{color:#ffb347}
+details#adv{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+details#adv>summary{cursor:pointer;color:var(--dim);font-size:13.5px}
+details#adv[open]{display:grid;gap:10px}
+#status.err{color:var(--err)}#status.ok{color:var(--ok)}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -41,31 +45,35 @@ a{color:#ffb347}
   <section class="card">
     <h2>Flash it</h2>
     <ol>
-      <li>Choose your <b>Board</b>. Connecting also picks it from the board's flash size.</li>
-      <li>Plug the board in with a USB-C data cable and press <b>1. Connect</b>. Pick <code>USB JTAG/serial debug unit</code>.</li>
-      <li>First install: tick <b>Erase all flash first</b>. Updates: leave it unticked to keep your WiFi and settings.</li>
-      <li>Press <b>2. Flash Ambi</b>. It resets the board when done. <b>Serial monitor</b> shows it booting.</li>
+      <li>Plug the board in with a USB-C data cable and press <b>Connect</b>. Pick <code>USB JTAG/serial debug unit</code>.</li>
+      <li>Press <b>Flash Ambi</b>. The board restarts when it's done.</li>
     </ol>
-    <p class="sub" style="margin-top:10px">Connect times out? Hold <kbd>BOOT</kbd>, tap <kbd>RESET</kbd>, release <kbd>BOOT</kbd>, tick <b>Board already in BOOT mode</b>, reload and try again. If something fails, press <b>Copy log</b>.</p>
+    <div class="bar" style="margin-top:14px">
+      <label>Board <select id="board"></select></label>
+      <button class="acc" id="connect">Connect</button>
+      <button class="acc" id="flash" disabled>Flash Ambi</button>
+      <progress id="prog" max="100" value="0" hidden></progress>
+    </div>
+    <p id="status" class="sub" style="margin:10px 0 0"></p>
+    <details id="adv">
+      <summary>Advanced</summary>
+      <p class="sub">First install, or switching from other firmware: tick <b>Erase all flash first</b> (updates without it keep your WiFi and settings). Connect times out? Hold <kbd>BOOT</kbd>, tap <kbd>RESET</kbd>, release <kbd>BOOT</kbd>, tick <b>Board already in BOOT mode</b>, reload and try again.</p>
+      <div class="bar">
+        <label><input type="checkbox" id="erase"> Erase all flash first</label>
+        <label><input type="checkbox" id="noreset"> Board already in BOOT mode (no auto reset)</label>
+        <label class="cfgOpt">Update password <input type="password" id="usbPw" placeholder="blank = keep current" style="background:#121017;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px;width:170px"></label>
+        <label class="cfgOpt">WiFi at power-up <select id="wifiMode"><option value="0" selected>Always on</option><option value="1">Off until A + B are held for 3 s</option></select></label>
+        <label>Speed <select id="baud"><option>115200</option><option selected>460800</option><option>921600</option></select></label>
+        <label><input type="checkbox" id="debug"> Debug detail</label>
+      </div>
+      <div class="bar">
+        <button id="reset" disabled>Reset board</button>
+        <button id="monitor">Serial monitor</button>
+        <button id="copy">Copy log</button>
+      </div>
+      <pre id="log"></pre>
+    </details>
   </section>
-  <div class="bar">
-    <button class="acc" id="connect">1. Connect</button>
-    <button id="flash" disabled>2. Flash Ambi</button>
-    <button id="reset" disabled>Reset board</button>
-    <button id="monitor">Serial monitor</button>
-    <button id="copy">Copy log</button>
-  </div>
-  <div class="bar">
-    <label>Board <select id="board"></select></label>
-    <label><input type="checkbox" id="noreset"> Board already in BOOT mode (no auto reset)</label>
-    <label><input type="checkbox" id="erase"> Erase all flash first</label>
-    <label class="cfgOpt">Update password <input type="password" id="usbPw" placeholder="blank = keep current" style="background:#121017;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px;width:170px"></label>
-    <label class="cfgOpt">WiFi at power-up <select id="wifiMode"><option value="0" selected>Always on</option><option value="1">Off until A + B are held for 3 s</option></select></label>
-    <label>Speed <select id="baud"><option>115200</option><option selected>460800</option><option>921600</option></select></label>
-    <label><input type="checkbox" id="debug"> Debug detail</label>
-    <progress id="prog" max="100" value="0" hidden></progress>
-  </div>
-  <pre id="log"></pre>
   <!--wifi-update-->
   <section class="card">
     <h2>Update over WiFi</h2>
@@ -112,7 +120,10 @@ function out(s, cls) {
   logEl.appendChild(span);
   logEl.scrollTop = logEl.scrollHeight;
 }
-const line = (s, cls) => out(s + "\n", cls);
+const line = (s, cls) => {
+  out(s + "\n", cls);
+  if (cls) { $("status").textContent = s.replace(/^\[[^\]]*\] /, ""); $("status").className = "sub " + cls; }  // the log is under Advanced
+};
 const term = { clean() { logEl.textContent = ""; }, writeLine: s => line(s), write: s => out(s) };
 const stamp = () => new Date().toLocaleTimeString();
 function step(name) { line(`[${stamp()}] ${name}`, "ok"); }
@@ -146,6 +157,7 @@ function boardFiles(b) {
   });
 }
 line(`Firmware ready: ${BOARDS.map(b => `${b.name} ${b.version}`).join(", ")}`, "ok");
+$("status").textContent = "";  // that is for the log; the status line starts empty
 
 if (!("serial" in navigator)) line("This browser has no Web Serial. Use Chrome or Edge on a computer, from http://localhost or https.", "err");
 else if (!window.isSecureContext) line("This page isn't a secure origin, so USB access is blocked. Open it via http://localhost (port forward) or https.", "err");
@@ -178,10 +190,10 @@ $("connect").onclick = async () => {
     if (match) line(`Board: ${match.name} (${flashMB} MB flash), firmware ${match.version}`, "ok");
     else line(`No board here has ${size || "this much"} flash. Check the Board choice before flashing.`, "err");
     $("flash").disabled = false; $("reset").disabled = false;
-    line("Ready. Press 2. Flash Ambi.", "ok");
+    line("Connected. Press Flash Ambi.", "ok");
   } catch (e) {
     line(`ERROR: ${e.message || e}`, "err");
-    line("If it timed out: hold BOOT, tap RESET, release BOOT, tick 'Board already in BOOT mode', reload this page and Connect again.", "err");
+    line(`${e.message || e}. If it timed out: hold BOOT, tap RESET, release BOOT, tick 'Board already in BOOT mode' under Advanced, reload this page and Connect again.`, "err");
     console.error(e);
   }
 };
@@ -225,7 +237,6 @@ $("flash").onclick = async () => {
     step("Write finished. Resetting the board");
     await loader.after("hard_reset");
     line("Done. If the panel doesn't change within a few seconds, press RESET on the board.", "ok");
-    line("Tip: press Serial monitor to watch it boot.", "ok");
   } catch (e) {
     line(`ERROR: ${e.message || e}`, "err");
     console.error(e);
