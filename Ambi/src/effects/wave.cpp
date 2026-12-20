@@ -29,9 +29,15 @@ class Water : public Effect {
   // spatial hash for particle separation
   int hnx = 0, hny = 0;
   float hinv = 1;
-  int *hcount = nullptr, *hfirst = nullptr, *hids = nullptr;
+  // 16-bit (half the memory, so more of it fits in fast internal RAM): fewer than 65536 particles
+  uint16_t *hfirst = nullptr, *hids = nullptr;
+  uint8_t sortTick = 0;        // the particles are put in grid order every few calls, not every one
   // rendering
+  // the liquid's density, at half the panel's resolution (a quarter of the work to build; it is soft
+  // anyway), scaled up smoothly row by row as it is drawn
   float* field = nullptr;
+  int fW = 0, fH = 0;
+  float* rowBuf = nullptr;      // three scaled-up rows (above, this, below) for the edge's slope
   float thr = 1, D = 0;
   float phase = 0, tilt = 0, G = 0;
   bool tank = false;            // tilt tank: gravity comes from the IMU instead of the rocking motor
@@ -55,12 +61,14 @@ class Water : public Effect {
   }
 
   void freeAll() {
-    float** fs[] = {&gu, &gv, &wu, &wv, &pu, &pv, &solid, &dens, &px, &py, &vx, &vy, &field, &sortTmp, &ppx, &ppy};
+    float** fs[] = {&gu, &gv, &wu, &wv, &pu, &pv, &solid, &dens, &px, &py, &vx, &vy, &field, &sortTmp, &ppx, &ppy, &rowBuf};
     for (auto f : fs) { free(*f); *f = nullptr; }
-    free(type); free(hcount); free(hfirst); free(hids); free(bubble); free(comp); free(bfs);
-    type = nullptr; hcount = hfirst = hids = nullptr; bubble = nullptr; comp = nullptr; bfs = nullptr;
+    free(type); free(hfirst); free(hids); free(bubble); free(comp); free(bfs);
+    type = nullptr; hfirst = hids = nullptr; bubble = nullptr; comp = nullptr; bfs = nullptr;
   }
   static float* fz(int n) { return (float*)calloc(n, sizeof(float)); }
+  // internal RAM while the sketch has room for it (randomly accessed buffers: PSRAM is many times slower)
+  static float* fzFast(int n) { return (float*)FX_FAST_CALLOC(n, sizeof(float)); }
 
   void integrate(float dt, float gx, float gy) {
     for (int i = 0; i < np; i++) {
@@ -70,15 +78,16 @@ class Water : public Effect {
   }
 
   void pushApart(int iters) {
-    memset(hcount, 0, sizeof(int) * (hnx * hny + 1));
+    // counting sort into cells, in one table: counts, then running totals, then each cell's start
+    memset(hfirst, 0, sizeof(uint16_t) * (hnx * hny + 1));
     for (int i = 0; i < np; i++) {
       int cx = (int)(px[i] * hinv), cy = (int)(py[i] * hinv);
       cx = cx < 0 ? 0 : (cx >= hnx ? hnx - 1 : cx);
       cy = cy < 0 ? 0 : (cy >= hny ? hny - 1 : cy);
-      hcount[cx * hny + cy]++;
+      hfirst[cx * hny + cy]++;
     }
     int first = 0;
-    for (int i = 0; i < hnx * hny; i++) { first += hcount[i]; hfirst[i] = first; }
+    for (int i = 0; i < hnx * hny; i++) { first += hfirst[i]; hfirst[i] = first; }
     hfirst[hnx * hny] = first;
     for (int i = 0; i < np; i++) {
       int cx = (int)(px[i] * hinv), cy = (int)(py[i] * hinv);
@@ -89,8 +98,9 @@ class Water : public Effect {
     // Put the particles in the order of their cells. Every per-particle loop (here, the grid
     // transfers, the drawing) then walks the grid in order instead of jumping about, which keeps the
     // working set in the board's small PSRAM cache: several times faster there. Same particles, so
-    // the simulation is unchanged.
-    if (sortTmp) {
+    // the simulation is unchanged. The particles move well under a cell between calls, so every fourth
+    // call is enough (the reordering itself is a scattered read of every array).
+    if (sortTmp && (sortTick++ & 3) == 0) {
       float* arr[6] = {px, py, vx, vy, ppx, ppy};
       for (float* a : arr) {
         if (!a) continue;
@@ -332,19 +342,28 @@ class Water : public Effect {
     ny = (int)ceilf(H * inv) + 2;
     nc = nx * ny;
 #ifndef WAVE_PR
-#define WAVE_PR 0.36f
+#define WAVE_PR 0.30f  // wave machine: smaller particles, a finer surface (about a quarter more physics time)
 #endif
-    pr = WAVE_PR * hc;  // particle radius in cells: fewer, bigger particles are cheaper
+#ifndef TANK_PR
+#define TANK_PR 0.36f  // tilt tank: steps every frame, so it keeps the cheaper, bigger particles
+#endif
+    pr = (tank ? TANK_PR : WAVE_PR) * hc;  // particle radius in cells: fewer, bigger particles are cheaper
     float dx = 2.f * pr, dy = 0.866f * dx;
     D = H * 0.45f;
     int cols = (int)((W - 2.f * pr) / dx), rows = (int)(D / dy);
     np = cols * rows;
+    hinv = 1.f / (2.2f * pr);
+    hnx = (int)(nx * hc * hinv) + 1;
+    hny = (int)(ny * hc * hinv) + 1;
+    // the most randomly accessed buffers first, so they get the internal RAM there is (the rest: PSRAM)
+    hfirst = (uint16_t*)FX_FAST_CALLOC(hnx * hny + 1, sizeof(uint16_t));
+    hids = (uint16_t*)FX_FAST_CALLOC(np, sizeof(uint16_t));
+    gu = fzFast(nc); gv = fzFast(nc);
+    type = (uint8_t*)FX_FAST_CALLOC(nc, 1);
+    wu = fzFast(nc); wv = fzFast(nc); pu = fzFast(nc); pv = fzFast(nc); solid = fzFast(nc);
+    dens = fz(nc);
     px = fz(np); py = fz(np); vx = fz(np); vy = fz(np); sortTmp = fz(np);
-    acc = 0; lastStep = 1; sinceStep = 0;
-    hids = (int*)calloc(np, sizeof(int));
-    gu = fz(nc); gv = fz(nc); solid = fz(nc);
-    type = (uint8_t*)calloc(nc, 1);
-    dens = fz(nc); wu = fz(nc); wv = fz(nc); pu = fz(nc); pv = fz(nc);
+    acc = 0; lastStep = 1; sinceStep = 0; sortTick = 0;
     bubble = (uint8_t*)calloc(nc, 1);
     comp = (uint16_t*)calloc(nc, sizeof(uint16_t));
     bfs = (int*)calloc(nc, sizeof(int));
@@ -357,21 +376,18 @@ class Water : public Effect {
         py[k] = hc + H - pr - dy * r;
         k++;
       }
-    hinv = 1.f / (2.2f * pr);
-    hnx = (int)(nx * hc * hinv) + 1;
-    hny = (int)(ny * hc * hinv) + 1;
-    hcount = (int*)calloc(hnx * hny + 1, sizeof(int));
-    hfirst = (int*)calloc(hnx * hny + 1, sizeof(int));
     if (!tank) {  // the wave machine draws between physics steps (the tilt tank steps every frame)
       ppx = fz(np); ppy = fz(np);
       if (ppx && ppy) { memcpy(ppx, px, sizeof(float) * np); memcpy(ppy, py, sizeof(float) * np); }
     }
-    field = fz(W * H);
+    fW = (W + 1) / 2; fH = (H + 1) / 2;
+    field = fz(fW * fH);
+    rowBuf = fz(3 * W);
     // calibrate the surface threshold from the resting liquid
     splat();
     float sum = 0; int cnt = 0;
     for (int y = (int)(H - D * 0.8f); y < H - 2; y++)
-      for (int x = 2; x < W - 2; x++) { sum += field[y * W + x]; cnt++; }
+      for (int x = 2; x < W - 2; x++) { sum += field[(y >> 1) * fW + (x >> 1)]; cnt++; }
     thr = cnt ? 0.5f * sum / cnt : 1.f;
   }
 
@@ -463,25 +479,19 @@ class Water : public Effect {
     }
   }
 
-  // One particle's blob added to the field at (x, y), pixel space.
+  // One particle's blob added to the field at (x, y), in field cells (half pixels).
   void splatAt(float x, float y, float R, float R2, float iR2) {
     int x0 = (int)(x - R), x1 = (int)(x + R) + 1, y0 = (int)(y - R), y1 = (int)(y + R) + 1;
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
-    if (x1 > W) x1 = W;
-    if (y1 > H) y1 = H;
+    if (x1 > fW) x1 = fW;
+    if (y1 > fH) y1 = fH;
     for (int yy = y0; yy < y1; yy++) {
       float dy = yy + 0.5f - y, dy2 = dy * dy;
       if (dy2 >= R2) continue;
-      // only the pixels inside the circle on this row, with d2 updated step by step
-      const float hw2 = R2 - dy2, hw = hw2 * fastRsqrt(hw2);
-      // whole pixels from xa to xb (+ 64 keeps the truncation a floor for x down to -64)
-      int xa = (int)(x - 0.5f - hw + 64.f) - 63, xb = (int)(x - 0.5f + hw + 64.f) - 64;
-      if (xa < x0) xa = x0;
-      if (xb > x1 - 1) xb = x1 - 1;
-      float ddx = xa + 0.5f - x, d2 = ddx * ddx + dy2;
-      float* f = field + yy * W;
-      for (int xx = xa; xx <= xb; xx++) {
+      float* f = field + yy * fW;
+      float ddx = x0 + 0.5f - x, d2 = ddx * ddx + dy2;
+      for (int xx = x0; xx < x1; xx++) {
         if (d2 < R2) { float q = 1.f - d2 * iR2; f[xx] += q * q; }
         d2 += 2.f * ddx + 1.f; ddx += 1.f;
       }
@@ -489,38 +499,56 @@ class Water : public Effect {
   }
 
   void splat() {
-    memset(field, 0, sizeof(float) * W * H);
-    const float R = 2.2f * pr * 1.6f, R2 = R * R, iR2 = 1.f / R2;
+    memset(field, 0, sizeof(float) * fW * fH);
+    const float R = 0.5f * 2.2f * pr * 1.6f, R2 = R * R, iR2 = 1.f / R2;  // in field cells
     const float a = ppx ? clampf(sinceStep / lastStep, 0.f, 1.f) : 1.f;  // between the last two steps
+    const float fw = 0.5f * W, fh = 0.5f * H;
     for (int i = 0; i < np; i++) {
-      float x = (ppx ? ppx[i] + (px[i] - ppx[i]) * a : px[i]) - hc;   // back to pixel space
-      float y = (ppy ? ppy[i] + (py[i] - ppy[i]) * a : py[i]) - hc;
+      float x = ((ppx ? ppx[i] + (px[i] - ppx[i]) * a : px[i]) - hc) * 0.5f;   // pixel space, halved
+      float y = ((ppy ? ppy[i] + (py[i] - ppy[i]) * a : py[i]) - hc) * 0.5f;
       splatAt(x, y, R, R2, iR2);
       // mirrored in the walls it is near, so the liquid's field runs on into the wall instead of
       // fading just before it (which the anti-aliased edge would draw as a surface)
       if (x < R) splatAt(-x, y, R, R2, iR2);
-      if (x > W - R) splatAt(2.f * W - x, y, R, R2, iR2);
+      if (x > fw - R) splatAt(2.f * fw - x, y, R, R2, iR2);
       if (y < R) splatAt(x, -y, R, R2, iR2);
-      if (y > H - R) splatAt(x, 2.f * H - y, R, R2, iR2);
+      if (y > fh - R) splatAt(x, 2.f * fh - y, R, R2, iR2);
     }
     // a light 1-2-1 blur each way rounds off the bumps the particles leave along the surface
-    for (int y = 0; y < H; y++) {
-      float* f = field + y * W;
+    for (int y = 0; y < fH; y++) {
+      float* f = field + y * fW;
       float prev = f[0];
-      for (int x = 0; x < W; x++) {
-        const float cur = f[x], next = x < W - 1 ? f[x + 1] : cur;
+      for (int x = 0; x < fW; x++) {
+        const float cur = f[x], next = x < fW - 1 ? f[x + 1] : cur;
         f[x] = 0.25f * (prev + next) + 0.5f * cur;
         prev = cur;
       }
     }
-    for (int x = 0; x < W; x++) {
+    for (int x = 0; x < fW; x++) {
       float prev = field[x];
-      for (int y = 0; y < H; y++) {
-        float& c = field[y * W + x];
-        const float cur = c, next = y < H - 1 ? field[(y + 1) * W + x] : cur;
+      for (int y = 0; y < fH; y++) {
+        float& c = field[y * fW + x];
+        const float cur = c, next = y < fH - 1 ? field[(y + 1) * fW + x] : cur;
         c = 0.25f * (prev + next) + 0.5f * cur;
         prev = cur;
       }
+    }
+  }
+
+  // Row y of the field scaled up to the panel's resolution (bilinear), into out[0..W).
+  void fieldRow(int y, float* out) const {
+    float v = (y + 0.5f) * 0.5f - 0.5f;
+    v = v < 0.f ? 0.f : (v > fH - 1 ? fH - 1 : v);
+    const int j0 = (int)v, j1 = j0 + 1 < fH ? j0 + 1 : j0;
+    const float ty = v - j0;
+    const float *A = field + j0 * fW, *B = field + j1 * fW;
+    for (int x = 0; x < W; x++) {
+      float u = (x + 0.5f) * 0.5f - 0.5f;
+      u = u < 0.f ? 0.f : (u > fW - 1 ? fW - 1 : u);
+      const int i0 = (int)u, i1 = i0 + 1 < fW ? i0 + 1 : i0;
+      const float tx = u - i0;
+      const float a = A[i0] + (A[i1] - A[i0]) * tx, b = B[i0] + (B[i1] - B[i0]) * tx;
+      out[x] = a + (b - a) * ty;
     }
   }
 
@@ -534,9 +562,12 @@ class Water : public Effect {
       // liquid shading by height in the box: lighter up high (crests, splashes), deep colour below
       float dn = clampf((yc - (surfY - D * 0.3f)) / (D * 1.3f), 0.f, 1.f);
       Col liqBase = mix(P.surf, P.deep, powf(dn, 0.7f));
-      const float* fr = field + y * W;
-      const float* fu = field + (y > 0 ? y - 1 : y) * W;      // row above
-      const float* fd = field + (y < H - 1 ? y + 1 : y) * W;  // row below
+      // rows above, here and below, scaled up; each row is made once and kept for the next two
+      float* fu = rowBuf + ((y + 2) % 3) * W;
+      float* fr = rowBuf + (y % 3) * W;
+      float* fd = rowBuf + ((y + 1) % 3) * W;
+      if (y == 0) { fieldRow(0, fr); memcpy(fu, fr, sizeof(float) * W); }
+      fieldRow(y < H - 1 ? y + 1 : y, fd);
       for (int x = 0; x < W; x++) {
         const float f = fr[x];
         Col c = oil;
