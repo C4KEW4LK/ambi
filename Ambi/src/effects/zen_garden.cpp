@@ -89,9 +89,9 @@ class ZenGarden : public Effect {
       }
   }
   void layout(const Params& p) {
-    k = H / 64.f; SQ = 1.3f;
+    k = (W < H ? W : H) / 64.f; SQ = 1.3f;  // by the shorter side: the same sizes on a wide or a tall panel
     sizeIdx = optIndex(p.amount4, 5);
-    s = fmaxf(2.f, (2 + sizeIdx) * (H >= 48 ? k : 0.75f));  // groove spacing: 2..6 px at 64 px high
+    s = fmaxf(2.f, (2 + sizeIdx) * ((W < H ? W : H) >= 48 ? k : 0.75f));  // groove spacing: 2..6 px at 64 px high
     RZ = 3 * s;  // one pass of the small rake
     static const int NR[5] = {2, 3, 4, 5, 6};
     const int rocks = NR[optIndex(p.amount, 5)];

@@ -266,9 +266,7 @@ class AntFarm : public Effect {
       const int n = 3 + (int)(p.amount * (MAXA - 3) + 0.5f);
       for (int i = 0; i < n; i++) {
         const Ant& a = A[i];
-        const int bx = a.x - DX[a.dir], by = a.y - DY[a.dir];  // abdomen behind the head
-        blendPx(out, W, H, bx, by, ant, 1.f);
-        blendPx(out, W, H, a.x, a.y, mul(ant, 0.8f), 1.f);
+        blendPx(out, W, H, a.x, a.y, ant, 1.f);  // one pixel
         if (a.state == CARRYING || a.state == DROPPING) blendPx(out, W, H, a.x + DX[a.dir], a.y + DY[a.dir], mul(a.grain, 1.2f), 1.f);
       }
     }

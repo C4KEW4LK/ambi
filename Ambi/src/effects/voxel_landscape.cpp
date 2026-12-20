@@ -188,6 +188,7 @@ class VoxelLandscape : public Effect {
   ~VoxelLandscape() { release(); }
   void release() override {
     free(map); free(tmp); free(ybuf); map = nullptr; tmp = nullptr; ybuf = nullptr;
+    free(big); free(ybig); big = nullptr; ybig = nullptr; bigN = 0;
     for (int l = 0; l < NMIP; l++) { free(mip[l]); mip[l] = nullptr; }
     mipsOK = false;
   }
@@ -241,30 +242,63 @@ class VoxelLandscape : public Effect {
     camh += (target - camh) * fminf(1.f, dt * (target > camh ? 2.5f : 0.4f));
     if (camh < hAt(px, py) * HS + 6.f) camh = hAt(px, py) * HS + 6.f;
   }
+#ifndef VOX_SX
+#define VOX_SX 2  // drawn at VOX_SX x VOX_SY times the panel's resolution, then averaged down
+#endif
+#ifndef VOX_SY
+#define VOX_SY 2
+#endif
+  RGB* big = nullptr;
+  int bigN = 0;
+  int* ybig = nullptr;
   void draw(RGB* out, const Params& p) override {
     if (!map || !ybuf) return;
+    const int sx = VOX_SX, sy = VOX_SY;
+    if (sx == 1 && sy == 1) { view(out, W, H, ybuf, p); return; }
+    const int w = W * sx, h = H * sy;
+    if (bigN != w * h) {
+      free(big); free(ybig);
+      big = (RGB*)malloc(sizeof(RGB) * w * h); ybig = (int*)malloc(sizeof(int) * w);
+      bigN = big && ybig ? w * h : 0;
+    }
+    if (!bigN) { view(out, W, H, ybuf, p); return; }
+    view(big, w, h, ybig, p);
+    const int n = sx * sy, half = n / 2;
+    for (int y = 0; y < H; y++)
+      for (int x = 0; x < W; x++) {
+        int r = 0, g = 0, b = 0;
+        for (int j = 0; j < sy; j++) {
+          const RGB* q = big + (y * sy + j) * w + x * sx;
+          for (int i = 0; i < sx; i++) { r += q[i].r; g += q[i].g; b += q[i].b; }
+        }
+        out[y * W + x] = {(uint8_t)((r + half) / n), (uint8_t)((g + half) / n), (uint8_t)((b + half) / n)};
+      }
+  }
+  // the view drawn into w x h pixels (the panel's, or finer)
+  void view(RGB* out, int w, int h, int* yb, const Params& p) {
     const Pal& P = pal(p.palette);
-    const float hz = H * 0.32f;  // horizon row
-    for (int y = 0; y < H; y++) {
+    const float hz = h * 0.32f;  // horizon row
+    for (int y = 0; y < h; y++) {
       const Col c = mix(P.top, P.hor, clampf(y / hz, 0.f, 1.f));
-      for (int x = 0; x < W; x++) out[y * W + x] = toRGB(c);
+      for (int x = 0; x < w; x++) out[y * w + x] = toRGB(c);
     }
     if (!ready) return;
     // a camera with square pixels: about 85 degrees across the panel's longer side, so a wide panel sees
     // wide and a tall one sees tall (about 49 degrees the other way on a 2:1 panel)
-    const float HS = 0.6f, sc = (W > H ? W : H) * 0.55f, D = 240.f;
-    const float hw = W * 0.5f / sc;  // half the view's width, per unit of distance
-    const float fpp = 1.f / sc;      // texels a pixel spans across, per unit of distance
+    const float HS = 0.6f, scl = (W > H ? W : H) * 0.55f, D = 240.f;
+    const float scx = scl * w / W, sc = scl * h / H;  // pixels per unit at distance 1, across and up
+    const float hw = W * 0.5f / scl;  // half the view's width, per unit of distance
+    const float fpp = 1.f / scx;      // texels a pixel spans across, per unit of distance
     const float sp = sinf(phi), cp = cosf(phi);
     const Col fogC = mix(P.hor, P.top, 0.3f);
-    for (int i = 0; i < W; i++) ybuf[i] = H;
+    for (int i = 0; i < w; i++) yb[i] = h;
     float z = 1.f, dz = 0.3f;
     // turned so that the view looks along phi (x forward)
     while (z < D) {
       const float wz = z * hw;
       const float lx = px + cp * z + sp * wz, ly = py + sp * z - cp * wz;  // left end of the line at this distance
       const float rx = px + cp * z - sp * wz, ry = py + sp * z + cp * wz;
-      const float ddx = (rx - lx) / W, ddy = (ry - ly) / W;
+      const float ddx = (rx - lx) / w, ddy = (ry - ly) / w;
       float mx = lx, my = ly;
       const float fz = z / D, fog = fz * fz * 0.9f, iz = sc / z;
       // the finest map that still has a texel at least as big as a pixel (and the step to the next line)
@@ -272,12 +306,12 @@ class VoxelLandscape : public Effect {
       const int lv = !mipsOK || span < 1.5f ? 0 : span < 3.f ? 1 : span < 6.f ? 2 : 3;
       const uint32_t* src = lv ? mip[lv - 1] : map;
       const int msk = (N >> lv) - 1, sh = lv, row = N >> lv;
-      for (int i = 0; i < W; i++, mx += ddx, my += ddy) {
+      for (int i = 0; i < w; i++, mx += ddx, my += ddy) {
         const uint32_t v = lv ? src[((((int)my) >> sh) & msk) * row + ((((int)mx) >> sh) & msk)]
                               : map[(((int)my) & MASK) * N + (((int)mx) & MASK)];
         const float top = (camh - (v >> 24) * HS) * iz + hz;
         const int ti = (int)top;
-        if (ti >= ybuf[i] || ybuf[i] == 0) continue;
+        if (ti >= yb[i] || yb[i] == 0) continue;
         Col c = from565(v);
         float f = fog;
         if (v & (1u << 17)) {  // glowing lava (or ooze): slow lumpy shimmer, its own light, and it shows through fog
@@ -290,13 +324,13 @@ class VoxelLandscape : public Effect {
         }
         c = mix(c, fogC, f);
         const RGB rc = toRGB(c);
-        for (int y = ti < 0 ? 0 : ti + 1; y < ybuf[i]; y++) out[y * W + i] = rc;
+        for (int y = ti < 0 ? 0 : ti + 1; y < yb[i]; y++) out[y * w + i] = rc;
         if (ti >= 0) {  // the top pixel partly covered: a softer skyline
-          const RGB o = out[ti * W + i];
+          const RGB o = out[ti * w + i];
           const float a = 1.f - (top - ti);
-          out[ti * W + i] = toRGB(mix({(float)o.r, (float)o.g, (float)o.b}, c, a));
+          out[ti * w + i] = toRGB(mix({(float)o.r, (float)o.g, (float)o.b}, c, a));
         }
-        ybuf[i] = ti < 0 ? 0 : ti + 1;  // the part-covered pixel stays open: ground further off fills it (else sky shows through)
+        yb[i] = ti < 0 ? 0 : ti + 1;  // the part-covered pixel stays open: ground further off fills it (else sky shows through)
       }
       z += dz; dz *= 1.018f;
     }

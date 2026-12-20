@@ -27,6 +27,21 @@ class Moire : public Effect {
     const float d = fabsf(v - 0.5f);  // 0 on the line .. 0.5 between
     return clampf((0.22f - d) * 8.f, 0.f, 1.f);
   }
+  // the same, averaged over w periods centred on v (a pixel's width across the lines): fine lines grey out
+  // smoothly instead of flickering as they slide between pixels. From the running integral of lines().
+  static float Hd(float d) {  // integral of lines() from the line's centre out to d (0..0.5)
+    if (d <= 0.095f) return d;
+    if (d >= 0.22f) return 0.1575f;
+    return 0.095f + 8.f * (0.22f * (d - 0.095f) - 0.5f * (d * d - 0.009025f));
+  }
+  static float Fi(float v) {  // integral of lines() from 0 to v
+    const float f = floorf(v), u = v - f;
+    return f * 0.315f + (u <= 0.5f ? 0.1575f - Hd(0.5f - u) : 0.1575f + Hd(u - 0.5f));
+  }
+  static float linesAA(float v, float w) {
+    if (w < 0.02f) return lines(v);
+    return fminf(1.f, (Fi(v + 0.5f * w) - Fi(v - 0.5f * w)) / w);
+  }
 
  public:
   int customColours() const override { return 3; }
@@ -50,38 +65,63 @@ class Moire : public Effect {
     const float th1 = t * 0.35f, th2 = -t * 0.3f + 0.15f;
     const float c1 = fcos(th1), s1 = fsin(th1), c2 = fcos(th2), s2 = fsin(th2);
     const int spokes = (int)(6.2832f * (W < H ? W : H) * 0.4f * isp);  // about the spacing apart mid-way out
+#ifndef MOIRE_AA
+#define MOIRE_AA -2  // 0: each line averaged over the pixel (analytic); n > 0: n x n samples a pixel; -n: n x n analytic
+#endif
+    const int ss = MOIRE_AA > 0 ? MOIRE_AA : MOIRE_AA < 0 ? -MOIRE_AA : 1;
+    const bool exact = MOIRE_AA <= 0;
+    const float iss = 1.f / ss, inv = 1.f / (ss * ss);
+    const float ws = isp * iss;  // the width a sample spans, in line periods
     for (int y = 0; y < H; y++)
       for (int x = 0; x < W; x++) {
-        const float px = x + 0.5f, py = y + 0.5f;
+       Col acc = {0, 0, 0};
+       for (int sy = 0; sy < ss; sy++)
+        for (int sx = 0; sx < ss; sx++) {
+        const float px = x + (sx + 0.5f) * iss, py = y + (sy + 0.5f) * iss;
         float l1, l2;
         switch (pattern) {
           case 0: {  // rings round two moving centres
             const float dx1 = px - ax, dy1 = py - ay, dx2 = px - bx, dy2 = py - by;
-            l1 = lines(sqrtf(dx1 * dx1 + dy1 * dy1) * isp);
-            l2 = lines(sqrtf(dx2 * dx2 + dy2 * dy2) * isp);
+            l1 = exact ? linesAA(sqrtf(dx1 * dx1 + dy1 * dy1) * isp, ws) : lines(sqrtf(dx1 * dx1 + dy1 * dy1) * isp);
+            l2 = exact ? linesAA(sqrtf(dx2 * dx2 + dy2 * dy2) * isp, ws) : lines(sqrtf(dx2 * dx2 + dy2 * dy2) * isp);
             break;
           }
           case 1:  // straight lines at slowly changing angles
-            l1 = lines((px * c1 + py * s1) * isp);
-            l2 = lines((px * c2 + py * s2) * isp + t);
+            l1 = exact ? linesAA((px * c1 + py * s1) * isp, ws) : lines((px * c1 + py * s1) * isp);
+            l2 = exact ? linesAA((px * c2 + py * s2) * isp + t, ws) : lines((px * c2 + py * s2) * isp + t);
             break;
           case 2: {  // spokes from two moving centres
-            l1 = lines(fastAtan2(py - ay, px - ax) * 0.15915494f * spokes);
-            l2 = lines(fastAtan2(py - by, px - bx) * 0.15915494f * spokes);
+            if (exact) {  // the spokes are closer together near the centre: the width a pixel spans grows there
+              const float r1 = fmaxf(0.5f, sqrtf((px - ax) * (px - ax) + (py - ay) * (py - ay)));
+              const float r2 = fmaxf(0.5f, sqrtf((px - bx) * (px - bx) + (py - by) * (py - by)));
+              l1 = linesAA(fastAtan2(py - ay, px - ax) * 0.15915494f * spokes, spokes * 0.15915494f * iss / r1);
+              l2 = linesAA(fastAtan2(py - by, px - bx) * 0.15915494f * spokes, spokes * 0.15915494f * iss / r2);
+            } else {
+              l1 = lines(fastAtan2(py - ay, px - ax) * 0.15915494f * spokes);
+              l2 = lines(fastAtan2(py - by, px - bx) * 0.15915494f * spokes);
+            }
             break;
           }
           default: {  // square grids, turned against each other
             const float u1 = (px - W * 0.5f) * c1 + (py - H * 0.5f) * s1, v1 = -(px - W * 0.5f) * s1 + (py - H * 0.5f) * c1;
             const float u2 = (px - W * 0.5f) * c2 + (py - H * 0.5f) * s2, v2 = -(px - W * 0.5f) * s2 + (py - H * 0.5f) * c2;
-            l1 = fmaxf(lines(u1 * isp), lines(v1 * isp));
-            l2 = fmaxf(lines(u2 * isp), lines(v2 * isp));
+            if (exact) {
+              const float a1 = linesAA(u1 * isp, ws), b1 = linesAA(v1 * isp, ws);
+              const float a2 = linesAA(u2 * isp, ws), b2 = linesAA(v2 * isp, ws);
+              l1 = a1 + b1 - a1 * b1; l2 = a2 + b2 - a2 * b2;  // the union of the two sets of lines
+            } else {
+              l1 = fmaxf(lines(u1 * isp), lines(v1 * isp));
+              l2 = fmaxf(lines(u2 * isp), lines(v2 * isp));
+            }
             break;
           }
         }
         Col c;
         if (colour) c = add(add(mul(C[2], 1.f - fmaxf(l1, l2)), mul(C[0], l1 * 0.8f)), mul(C[1], l2 * 0.8f));
         else c = mix(C[2], mix(C[0], C[1], 0.5f), (1.f - l1) * (1.f - l2));  // light where neither has a line
-        out[y * W + x] = toRGB(c);
+        acc = add(acc, c);
+        }
+        out[y * W + x] = toRGB(mul(acc, inv));
       }
   }
 };
