@@ -6,7 +6,7 @@
       "board": "waveshare",
       "boardName": "Waveshare ESP32-S3-RGB-Matrix",
       "flashMB": 32,
-      "version": "1.51.15",
+      "version": "1.51.17",
       "chipFamily": "ESP32-S3",
       "parts": [
         { "path": "firmware/bootloader.bin", "offset": 0 },
@@ -19,7 +19,7 @@
       "board": "matrixportal",
       "boardName": "Adafruit MatrixPortal S3",
       "flashMB": 8,
-      "version": "1.51.15",
+      "version": "1.51.17",
       "chipFamily": "ESP32-S3",
       "parts": [
         { "path": "firmware/matrixportal/bootloader.bin", "offset": 0 },
