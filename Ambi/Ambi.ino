@@ -66,7 +66,7 @@ static const int MAX_PANEL_W = 256;  // whole chain
 // panel a fifth of its light. A 128x64 panel at full white can draw over 6 A: set the supply's rating.
 #define MAX_BRIGHTNESS 255
 #define TARGET_FPS 50
-#define FW_VERSION "1.51.13"
+#define FW_VERSION "1.51.15"
 
 // Buttons on the U8 header (pin 1 = IO45, pin 2 = IO46, pin 3 = 3V3, pin 4 = GND).
 // The board has 10k pull-downs on both, so wire each button between its IO pin and 3V3.
@@ -342,6 +342,9 @@ static const HUB75_I2S_CFG::shift_driver DRIVERS[] = {HUB75_I2S_CFG::SHIFTREG, H
 const int NUM_DRIVERS = sizeof(DRIVERS) / sizeof(DRIVERS[0]);
 String wifiSsid, wifiPass;  // from the web page; empty = use WIFI_SSID / WIFI_PASS above
 bool staMode = false;
+uint32_t staRetryAt = 0, staLostAt = 0;  // wifiTick: next try at the home network, when it was lost
+uint16_t wifiDrops = 0;                 // disconnects since power-up, and the last reason code
+uint8_t wifiLastReason = 0;
 // Captive portal: on the panel's own network every name leads to the panel, so phones and laptops that
 // join it open the control page by themselves (their "am I online?" check lands here and is redirected)
 DNSServer dnsServer;
@@ -1899,6 +1902,7 @@ String diagJson() {
     s += ",\"ssid\":\"" + id + "\",\"rssi\":" + String(WiFi.RSSI()) + ",\"channel\":" + String(WiFi.channel()) +
          ",\"ip\":\"" + WiFi.localIP().toString() + "\"";
   }
+  s += ",\"drops\":" + String(wifiDrops) + ",\"reason\":" + String(wifiLastReason);
   s += ",\"mac\":\"" + WiFi.macAddress() + "\"}";
   s += ",\"sensors\":{\"imu\":" + String(imu::ok ? 1 : 0) + ",\"rtc\":" + String(rtc::ok ? 1 : 0) +
        ",\"mic\":" + String(micOn ? 1 : 0) + ",\"micOk\":" + String(heard.ok ? 1 : 0) + "}";
@@ -2119,11 +2123,60 @@ void setupWeb() {
   server.begin();
 }
 
+// The home network: kept trying for as long as WiFi is on. If it can't be reached at power-up the panel
+// opens its own network meanwhile, and goes over to the home one as soon as that answers; a dropped
+// connection is retried too. Why it last dropped (the WiFi reason code) and how often show in /api/diag.
+String homeSsid() { return wifiSsid.length() ? wifiSsid : String(WIFI_SSID); }
+String homePass() { return wifiSsid.length() ? wifiPass : String(WIFI_PASS); }
+void staOnline() {
+  WiFi.setSleep(false);
+  if (!netTime) { configTzTime(TZ_POSIX[cfg.tz % NUM_TZ], "pool.ntp.org", "time.google.com"); netTime = true; }  // internet time
+  staMode = true;
+  staLostAt = 0;
+  Serial.printf("WiFi connected: http://%s  (http://%s.local)\n", WiFi.localIP().toString().c_str(), HOSTNAME);
+}
+void wifiTick() {
+  if (!wifiActive || !homeSsid().length()) return;
+  const uint32_t now = millis();
+  const bool up = WiFi.status() == WL_CONNECTED;
+  if (!staMode) {  // on the panel's own network, still looking for the home one
+    if (up) {
+      if (dnsOn) { dnsServer.stop(); dnsOn = false; }
+      WiFi.softAPdisconnect(true);
+      WiFi.mode(WIFI_STA);
+      staOnline();
+      MDNS.end();
+      if (MDNS.begin(HOSTNAME)) MDNS.addService("http", "tcp", 80);
+      showIcon();
+    } else if ((int32_t)(now - staRetryAt) >= 0 && WiFi.scanComplete() != WIFI_SCAN_RUNNING) {
+      WiFi.begin(homeSsid().c_str(), homePass().c_str());
+      staRetryAt = now + 45000;
+    }
+    return;
+  }
+  if (up) { staLostAt = 0; return; }
+  if (!staLostAt) { staLostAt = now; return; }
+  if (now - staLostAt > 20000) {  // still down: start the connection again
+    Serial.println("WiFi lost, reconnecting");
+    WiFi.disconnect();
+    WiFi.begin(homeSsid().c_str(), homePass().c_str());
+    staLostAt = now;
+  }
+}
+
 void setupWifi() {
   WiFi.setHostname(HOSTNAME);
+  static bool hooked = false;
+  if (!hooked) {
+    hooked = true;
+    WiFi.onEvent([](WiFiEvent_t, WiFiEventInfo_t info) {
+      wifiDrops++;
+      wifiLastReason = info.wifi_sta_disconnected.reason;
+    }, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  }
   bool ok = false;
-  String ssid = wifiSsid.length() ? wifiSsid : String(WIFI_SSID);
-  String pass = wifiSsid.length() ? wifiPass : String(WIFI_PASS);
+  String ssid = homeSsid();
+  String pass = homePass();
   if (ssid.length()) {
     WiFi.mode(WIFI_STA);
     WiFi.begin(ssid.c_str(), pass.c_str());
@@ -2131,14 +2184,11 @@ void setupWifi() {
     while (WiFi.status() != WL_CONNECTED && millis() - t0 < 15000) delay(200);
     ok = WiFi.status() == WL_CONNECTED;
   }
-  if (ok) {
-    WiFi.setSleep(false);
-    configTzTime(TZ_POSIX[cfg.tz % NUM_TZ], "pool.ntp.org", "time.google.com");  // internet time
-    netTime = true;
-    staMode = true;
-    Serial.printf("WiFi connected: http://%s  (http://%s.local)\n", WiFi.localIP().toString().c_str(), HOSTNAME);
-  } else {
-    WiFi.mode(WIFI_AP);
+  if (ok) staOnline();
+  else {
+    // its own network meanwhile; the station side stays on to keep trying the home one (wifiTick)
+    WiFi.mode(ssid.length() ? WIFI_AP_STA : WIFI_AP);
+    staRetryAt = millis() + 30000;
     WiFi.softAP(AP_SSID, AP_PASS);
     dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
     dnsOn = dnsServer.start(53, "*", WiFi.softAPIP());  // every name -> the panel (captive portal)
@@ -2757,6 +2807,7 @@ void perfFrame(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
 void loop() {
   if (dnsOn) dnsServer.processNextRequest();
   if (wifiActive) server.handleClient();
+  wifiTick();
   pollButtons();
   cycleTick();
   weatherTick();
