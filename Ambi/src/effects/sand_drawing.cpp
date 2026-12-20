@@ -7,7 +7,8 @@ namespace fx {
 // little ridge of sand pushed up each side: spirals, rose curves, spirograph loops, twisted polygons,
 // wave sweeps, Lissajous figures. When a pattern is finished it rests a while, then a rake sweeps the
 // tray smooth (leaving fine raked lines) for the next one. The sand is a height map lit from the top
-// left. Amount = detail (how many loops / lines in each pattern).
+// left. Amount = lines per pattern (how many loops / rows); amount2 = which pattern (or all, in turn);
+// amount3 = when the next one starts (when this one is finished, or every so many minutes).
 class SandDrawing : public Effect {
   enum { SPIRAL_OUT, SPIRAL_IN, ROSE, SPIRO, POLYGON, SWEEP, LISSA, NPAT };
   enum { TRAVEL, DRAW, HOLD, RAKE };
@@ -16,6 +17,10 @@ class SandDrawing : public Effect {
   float u = 0, hold = 0, rakeX = 0;
   float bx = 0, by = 0, sinceCarve = 0;  // the ball
   float patSpeed = 60.f;  // pixels a second while drawing this pattern
+  float patT = 0;         // real seconds since this pattern started
+  float usedAmount = -1;  // the Lines per pattern it was drawn with
+  int usedChoice = -2;    // the Pattern choice it was drawn for (-1 = all, in turn)
+  bool keepPat = false;   // after the rake, the same pattern again (Lines per pattern was changed)
   // this pattern's parameters
   float loops = 8, k = 3, rot = 0, rr = 0.6f, dd = 0.5f, fa = 3, fb = 2, ph = 0, norm = 1, wob = 0;
   int sides = 4, rows = 8, dir = 1;
@@ -34,6 +39,8 @@ class SandDrawing : public Effect {
     return P[i % NUM_PALETTES];
   }
   float scale() const { return H / 64.f; }
+  static const int NCHANGE = 5;
+  static float changeSecs(int i) { static const float S[NCHANGE] = {0, 30, 60, 120, 300}; return S[i]; }  // 0: when finished
   float ballR() const { return 1.7f * scale(); }
   // pattern point for u in 0..1, in -1..1 (round = keep it nearly circular on a wide panel)
   void pt(float t, float& x, float& y, bool& round) const {
@@ -75,23 +82,29 @@ class SandDrawing : public Effect {
         break;
       }
       default: {  // Lissajous, its phase drifting so the figure turns into a woven band
-        round = false;
         const float a = TAU * loops * t;
         x = fsin(fa * a + ph + t * TAU * 0.5f); y = fsin(fb * a); break;
       }
     }
   }
+  // patterns keep their true shape (the same scale across and down: circles stay round), centred;
+  // only the sweep, rows raked across the tray, fills it edge to edge
   void toPx(float nx, float ny, bool round, float& px, float& py) const {
     const float m = 4.f * scale(), s = fminf(W, H) * 0.5f - m;
-    const float sx = round ? fminf(W * 0.5f - m, s * 1.35f) : W * 0.5f - m;
-    const float sy = round ? fminf(H * 0.5f - m, s * 1.35f) : H * 0.5f - m;
+    const float sx = round ? s : W * 0.5f - m;
+    const float sy = round ? s : H * 0.5f - m;
     px = W * 0.5f + nx * sx; py = H * 0.5f + ny * sy;
   }
   void target(float t, float& px, float& py) const { float x, y; bool r; pt(t, x, y, r); toPx(x, y, r, px, py); }
-  void pickPattern(float amount) {
+  // choice: -1 = each pattern in turn, else that one (with new random details each time)
+  void pickPattern(float amount, int choice) {
     int p;
-    do p = (int)(rng.f() * NPAT) % NPAT; while (p == lastPat);
+    if (keepPat && lastPat >= 0) p = lastPat;
+    else if (choice >= 0) p = choice;
+    else p = (lastPat + 1) % NPAT;
+    keepPat = false;
     pat = lastPat = p;
+    usedAmount = amount; usedChoice = choice; patT = 0;
     dir = rng.f() < 0.5f ? 1 : -1;
     rot = rng.f() * 6.2832f; wob = 0; ph = rng.f() * 6.2832f;
     const float d = 0.5f + amount;  // detail
@@ -108,8 +121,9 @@ class SandDrawing : public Effect {
         break;
       }
       case SPIRO: {
-        static const float R[][2] = {{3, 7}, {2, 5}, {3, 8}, {4, 9}, {5, 12}, {3, 10}};
-        const int c = (int)(rng.f() * 6) % 6;
+        // from fewest lobes to most: Lines per pattern picks among them, give or take one
+        static const float R[][2] = {{2, 5}, {3, 7}, {3, 8}, {4, 9}, {3, 10}, {5, 12}};
+        const int c = (int)clampf(amount * 5.f + (rng.f() - 0.5f) * 2.f + 0.5f, 0.f, 5.f);
         rr = R[c][0] / R[c][1]; loops = R[c][0];
         dd = rr * (0.6f + 0.35f * rng.f()); norm = 1.f - rr + dd;
         break;
@@ -171,12 +185,23 @@ class SandDrawing : public Effect {
     if (!h) h = (float*)malloc(sizeof(float) * W * H);
     if (!h) return;
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) rakedAt(x, y, h[y * W + x]);
-    bx = W * 0.5f; by = H * 0.5f; lastPat = -1;
-    pickPattern(0.5f);
+    bx = W * 0.5f; by = H * 0.5f; lastPat = -1; phase = TRAVEL; keepPat = false;
+    pat = -1;  // picked at the first step, from the settings
   }
   void step(float dt, const Params& p) override {
     T += dt;
     if (!h) return;
+    const int choice = optIndex(p.amount2, NPAT + 1) - 1;
+    const float every = changeSecs(optIndex(p.amount3, NCHANGE));
+    if (pat < 0) pickPattern(p.amount, choice);
+    patT += p.realDt;
+    if (phase != RAKE) {
+      // a new Pattern choice, or new Lines per pattern: rake the tray smooth and start again with it;
+      // timed: rake when the time is up, finished or not
+      if (choice != usedChoice) { phase = RAKE; rakeX = -3.f * scale(); }
+      else if (fabsf(p.amount - usedAmount) > 0.02f) { phase = RAKE; rakeX = -3.f * scale(); keepPat = true; }
+      else if (every > 0.f && patT >= every) { phase = RAKE; rakeX = -3.f * scale(); }
+    }
     const float speed = 60.f * scale();  // travelling to the start, and the rake
     float budget = (phase == DRAW ? patSpeed : speed) * dt;
     if (phase == TRAVEL) {  // roll lightly to where the pattern starts
@@ -202,7 +227,7 @@ class SandDrawing : public Effect {
       if (u >= 1.f) { phase = HOLD; hold = 0; }
     } else if (phase == HOLD) {
       hold += dt;
-      if (hold > 8.f) { phase = RAKE; rakeX = -3.f * scale(); }
+      if (every == 0.f && hold > 8.f) { phase = RAKE; rakeX = -3.f * scale(); }  // timed: held until the time is up
     } else if (phase == RAKE) {
       const float nx = rakeX + speed * 0.6f * dt;
       const int a = (int)ceilf(rakeX), b = (int)floorf(nx);
@@ -216,7 +241,7 @@ class SandDrawing : public Effect {
         for (int y = 0; y < H; y++) { float& v = h[y * W + x]; if (v < bank) v += (bank - v) * 0.5f; }
       }
       if (bx < rakeX + 2.f) bx = fminf(rakeX + 2.f, W - 1.f);  // the rake nudges the ball along
-      if (rakeX > W + 3.f * scale()) pickPattern(p.amount);
+      if (rakeX > W + 3.f * scale()) pickPattern(p.amount, choice);
     }
   }
   void draw(RGB* out, const Params& p) override {
@@ -254,4 +279,6 @@ class SandDrawing : public Effect {
 
 FX_REGISTER(sanddraw, fx::effect<fx::SandDrawing>("sanddraw", "Sand drawing")
     .group("physics", 40)
-    .card(R"card(cl:['Shadows','Sand','Highlights'],amt:'Detail',pals:[['Beach','#be965c','#f5d7a0'],['White sand','#a0a09c','#ebebe4'],['Black sand','#2e2c30','#ffbe6e'],['Red desert','#b45428','#f5a064'],['Green sand','#466e50','#a0c8a0'],['Pink sand','#c88c87','#fad7cd'],['Moonlit','#1e3c78','#78aae6'],['Gold','#aa781e','#fadc78']])card"));
+    .amount2(0)
+    .amount3(0)
+    .card(R"card(cl:['Shadows','Sand','Highlights'],amt:'Lines per pattern',amt2:'Pattern',amt2Opts:['All, in turn','Spiral out','Spiral in','Rose','Spirograph','Polygon','Sweep','Lissajous'],amt3:'Next pattern',amt3Opts:['When finished','Every 30 s','Every 1 min','Every 2 min','Every 5 min'],pals:[['Beach','#be965c','#f5d7a0'],['White sand','#a0a09c','#ebebe4'],['Black sand','#2e2c30','#ffbe6e'],['Red desert','#b45428','#f5a064'],['Green sand','#466e50','#a0c8a0'],['Pink sand','#c88c87','#fad7cd'],['Moonlit','#1e3c78','#78aae6'],['Gold','#aa781e','#fadc78']])card"));

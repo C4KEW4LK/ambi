@@ -2,14 +2,44 @@
 
 namespace fx {
 
-// Shared by both Chladni effects: the plate's modes in the order it steps through them, the colours,
-// and the plate's shape for one mode (centred, like a real plate held and driven in the middle).
+// The plate's modes, for a W x H plate with free edges, driven from its centre (a vibrator underneath,
+// as in most demonstrations). Within the usual cosine approximation a mode is
+// cos(m pi x / W) cos(n pi y / H), x and y from a corner, which leaves every edge flat (free), and its
+// frequency goes as (m/W)^2 + (n/H)^2. A centre drive only excites modes whose centre moves: m and n
+// even, so every figure is symmetric about both centre lines. Two modes this close in frequency couple
+// into their sum or difference (on a square plate the classic (m,n) +/- (n,m) figures), keeping the
+// combination whose centre moves. The plate steps through them from low to high frequency.
 namespace chladni {
 const int NM = 16;
-inline void modeOf(int i, int& a, int& b, float& s) {
-  static const int8_t M[NM][3] = {{1, 2, 1}, {1, 3, 1}, {2, 3, 1}, {1, 4, -1}, {2, 4, 1}, {2, 5, 1}, {3, 4, 1}, {1, 5, 1},
-                                  {3, 5, -1}, {2, 7, 1}, {4, 5, 1}, {3, 6, 1}, {4, 6, 1}, {3, 7, 1}, {5, 6, 1}, {4, 7, 1}};
-  a = M[i][0]; b = M[i][1]; s = M[i][2];
+struct Mode { int8_t m1, n1, m2, n2, s; };  // s = 0: a single mode; else m1,n1 + s * m2,n2
+inline int buildModes(int W, int H, Mode* out) {
+  const float iw = 1.f / W, ih = 1.f / H;
+  auto q = [&](int m, int n) { return m * m * iw * iw + n * n * ih * ih; };
+  auto cen = [](int m, int n) { return ((m / 2 + n / 2) & 1) ? -1 : 1; };  // cos(m pi/2) cos(n pi/2), m, n even
+  // the even modes whose lines are at least 6 px apart, in order of frequency
+  int8_t mm[64], nn[64]; int k = 0;
+  for (int m = 0; m <= W / 6; m += 2)
+    for (int n = 0; n <= H / 6; n += 2)
+      if ((m || n) && k < 64) { mm[k] = m; nn[k] = n; k++; }
+  for (int i = 1; i < k; i++)
+    for (int j = i; j > 0 && q(mm[j], nn[j]) < q(mm[j - 1], nn[j - 1]); j--) {
+      int8_t t = mm[j]; mm[j] = mm[j - 1]; mm[j - 1] = t; t = nn[j]; nn[j] = nn[j - 1]; nn[j - 1] = t;
+    }
+  Mode all[64]; int na = 0;
+  for (int i = 0; i < k;) {
+    if (i + 1 < k && q(mm[i + 1], nn[i + 1]) - q(mm[i], nn[i]) <= 0.12f * q(mm[i + 1], nn[i + 1])) {
+      for (int sg = 1; sg >= -1; sg -= 2)  // the combination whose centre moves (or both, if both do)
+        if (cen(mm[i], nn[i]) + sg * cen(mm[i + 1], nn[i + 1]) != 0 && na < 64)
+          all[na++] = {mm[i], nn[i], mm[i + 1], nn[i + 1], (int8_t)sg};
+      i += 2;
+    } else {
+      if (mm[i] && nn[i] && na < 64) all[na++] = {mm[i], nn[i], 0, 0, 0};  // a lone mode: a grid, if not just stripes
+      i++;
+    }
+  }
+  if (na <= NM) { for (int i = 0; i < na; i++) out[i] = all[i]; return na; }
+  for (int i = 0; i < NM; i++) out[i] = all[(i * (na - 1) + (NM - 1) / 2) / (NM - 1)];  // spread over the range
+  return NM;
 }
 struct Pal { Col plate, edge, sand, glow; };
 inline const Pal& pal(int i) {
@@ -25,14 +55,14 @@ inline const Pal& pal(int i) {
   };
   return P[i % Effect::NUM_PALETTES];
 }
-inline void pattern(int i, float* f, int W, int H) {
-  int a, b; float sg; modeOf(i, a, b, sg);
-  const float S = fminf(W, H), k = 3.14159f / S;
+// the plate's shape in one mode, peak 1
+inline void pattern(const Mode& md, float* f, int W, int H) {
+  const float kx = 3.14159265f / W, ky = 3.14159265f / H, w2 = md.s ? 0.5f : 1.f;
   for (int y = 0; y < H; y++) {
-    float v = y + 0.5f - H * 0.5f, cay = cosf(a * k * v), cby = cosf(b * k * v);
+    const float yc = y + 0.5f, c1 = cosf(md.n1 * ky * yc) * w2, c2 = cosf(md.n2 * ky * yc) * w2 * md.s;
     for (int x = 0; x < W; x++) {
-      float u = x + 0.5f - W * 0.5f;
-      f[y * W + x] = 0.5f * (cosf(a * k * u) * cby + sg * cosf(b * k * u) * cay);
+      const float xc = x + 0.5f;
+      f[y * W + x] = cosf(md.m1 * kx * xc) * c1 + (md.s ? cosf(md.m2 * kx * xc) * c2 : 0.f);
     }
   }
 }
@@ -55,7 +85,9 @@ inline Col plateAt(const Pal& P, int x, int y, int W, int H) {
 // pattern lasts, flag = show where the plate is vibrating, flag2 = smooth lines: no grains, the still
 // lines drawn directly as glowing lines that bend, split and rejoin into each new figure.
 class Chladni : public Effect {
-  static const int MAXG = 6000, NM = chladni::NM;
+  static const int MAXG = 6000;
+  chladni::Mode modes[chladni::NM];
+  int nm = 1;
   struct Gr { float x, y; };
   Gr* gr = nullptr;
   float* mem = nullptr;
@@ -112,7 +144,9 @@ class Chladni : public Effect {
     if (!gr || !mem) return;
     fo = mem; fn = fo + w * h; fa = fn + w * h; cnt = (uint16_t*)(fa + w * h);
     for (int i = 0; i < MAXG; i++) gr[i] = {rng.f() * w, rng.f() * h};
-    mode = 0; chladni::pattern(0, fn, w, h); memcpy(fa, fn, sizeof(float) * w * h); memcpy(fo, fn, sizeof(float) * w * h);
+    nm = chladni::buildModes(w, h, modes);
+    if (nm < 1) { nm = 1; modes[0] = {2, 2, 0, 0, 0}; }
+    mode = 0; chladni::pattern(modes[0], fn, w, h); memcpy(fa, fn, sizeof(float) * w * h); memcpy(fo, fn, sizeof(float) * w * h);
     holdT = 0; blend = 1.f;
   }
   void step(float dt, const Params& p) override {
@@ -126,8 +160,8 @@ class Chladni : public Effect {
     if (holdT > hold) {
       holdT = 0;
       memcpy(fo, fa, sizeof(float) * W * H);
-      mode = (mode + 1) % NM;
-      chladni::pattern(mode, fn, W, H);
+      mode = (mode + 1) % nm;
+      chladni::pattern(modes[mode], fn, W, H);
       blend = 0;
     }
     if (blend < 1.f) {
