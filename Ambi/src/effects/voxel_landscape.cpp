@@ -16,6 +16,11 @@ class VoxelLandscape : public Effect {
   static const int N = 256, MASK = N - 1;
   uint32_t* map = nullptr;  // per texel: height (top 8 bits), liquid (bit 16), glows (bit 17), colour RGB565 (low 16)
   uint8_t* tmp = nullptr;   // heights while building
+  // the map averaged down to 128, 64 and 32 across (same packing): far off, where one pixel spans several
+  // texels, sampling one of them at random flickers as we fly; these give the average instead
+  static const int NMIP = 3;
+  uint32_t* mip[NMIP] = {nullptr, nullptr, nullptr};
+  bool mipsOK = false;
   int built = 0;            // rows of heights, then rows of colours, done (2 N = ready)
   float px = 0, py = 0, phi = 0, camh = 200, turn = 0, wander = 0;
   int* ybuf = nullptr;
@@ -142,6 +147,27 @@ class VoxelLandscape : public Effect {
       }
     }
   }
+  void buildMips() {
+    const uint32_t* src = map;
+    int n = N;
+    for (int l = 0; l < NMIP; l++, n >>= 1) {
+      const int m = n >> 1;
+      uint32_t* dst = mip[l];
+      for (int y = 0; y < m; y++)
+        for (int x = 0; x < m; x++) {
+          const uint32_t q[4] = {src[(2 * y) * n + 2 * x], src[(2 * y) * n + 2 * x + 1], src[(2 * y + 1) * n + 2 * x], src[(2 * y + 1) * n + 2 * x + 1]};
+          int h = 0, r = 0, g = 0, b = 0, liq = 0, glow = 0;
+          for (int j = 0; j < 4; j++) {
+            h += q[j] >> 24; r += (q[j] >> 11) & 31; g += (q[j] >> 5) & 63; b += q[j] & 31;
+            liq += (q[j] >> 16) & 1; glow += (q[j] >> 17) & 1;
+          }
+          dst[y * m + x] = ((uint32_t)((h + 2) >> 2) << 24) | (liq >= 2 ? 1u << 16 : 0u) | (glow >= 2 ? 1u << 17 : 0u) |
+                           ((uint32_t)((r + 2) >> 2) << 11) | ((uint32_t)((g + 2) >> 2) << 5) | (uint32_t)((b + 2) >> 2);
+        }
+      src = dst;
+    }
+    mipsOK = true;
+  }
   int hAt(float x, float y) const { return map[(((int)floorf(y)) & MASK) * N + (((int)floorf(x)) & MASK)] >> 24; }
   struct Pal { Col top, hor, light; };
   static const Pal& pal(int i) {
@@ -160,11 +186,17 @@ class VoxelLandscape : public Effect {
 
  public:
   ~VoxelLandscape() { release(); }
-  void release() override { free(map); free(tmp); free(ybuf); map = nullptr; tmp = nullptr; ybuf = nullptr; }
+  void release() override {
+    free(map); free(tmp); free(ybuf); map = nullptr; tmp = nullptr; ybuf = nullptr;
+    for (int l = 0; l < NMIP; l++) { free(mip[l]); mip[l] = nullptr; }
+    mipsOK = false;
+  }
   void reset(int w, int h) override {
     release();
     W = w; H = h; T = 0;
     map = (uint32_t*)malloc(sizeof(uint32_t) * N * N); tmp = (uint8_t*)malloc(N * N); ybuf = (int*)malloc(sizeof(int) * W);
+    for (int l = 0; l < NMIP; l++) mip[l] = (uint32_t*)malloc(sizeof(uint32_t) * (N >> (l + 1)) * (N >> (l + 1)));
+    mipsOK = false;
     built = 0; wid = 0; ready = false;
     o1 = rng.f() * 10; o2 = rng.f() * 10; o3 = rng.f() * 10; o4 = rng.f() * 10;
     px = rng.f() * N; py = rng.f() * N; phi = rng.f() * 6.28f; camh = 270; turn = 0;  // start high
@@ -175,7 +207,10 @@ class VoxelLandscape : public Effect {
     T += dt;
     const int w = optIndex(p.amount3, NWORLD);
     if (w != wid && built >= N) { wid = w; built = N; }  // new colours; the same land
-    if (built < 2 * N) build(24, p.amount);  // a change of world recolours the map while we fly on
+    if (built < 2 * N) {  // a change of world recolours the map while we fly on
+      build(24, p.amount);
+      if (built >= 2 * N && mip[NMIP - 1]) buildMips();
+    }
     if (built < 2 * N && !ready) return;
     ready = true;
     const float HS = 0.6f;                  // height of a map unit, in texels
@@ -215,7 +250,10 @@ class VoxelLandscape : public Effect {
       for (int x = 0; x < W; x++) out[y * W + x] = toRGB(c);
     }
     if (!ready) return;
-    const float HS = 0.6f, sc = H * 1.1f, D = 240.f;
+    // heights to the same scale as across: the view is 90 degrees wide, W pixels (on a tall panel, scaling
+    // by its height stretched the mountains up)
+    const float HS = 0.6f, sc = W * 0.55f, D = 240.f;
+    const float fpp = 2.f / W;  // texels a pixel spans across, per unit of distance
     const float sp = sinf(phi), cp = cosf(phi);
     const Col fogC = mix(P.hor, P.top, 0.3f);
     for (int i = 0; i < W; i++) ybuf[i] = H;
@@ -227,8 +265,14 @@ class VoxelLandscape : public Effect {
       const float ddx = (rx - lx) / W, ddy = (ry - ly) / W;
       float mx = lx, my = ly;
       const float fz = z / D, fog = fz * fz * 0.9f, iz = sc / z;
+      // the finest map that still has a texel at least as big as a pixel (and the step to the next line)
+      const float span = fmaxf(z * fpp, dz);
+      const int lv = !mipsOK || span < 1.5f ? 0 : span < 3.f ? 1 : span < 6.f ? 2 : 3;
+      const uint32_t* src = lv ? mip[lv - 1] : map;
+      const int msk = (N >> lv) - 1, sh = lv, row = N >> lv;
       for (int i = 0; i < W; i++, mx += ddx, my += ddy) {
-        const uint32_t v = map[(((int)my) & MASK) * N + (((int)mx) & MASK)];
+        const uint32_t v = lv ? src[((((int)my) >> sh) & msk) * row + ((((int)mx) >> sh) & msk)]
+                              : map[(((int)my) & MASK) * N + (((int)mx) & MASK)];
         const float top = (camh - (v >> 24) * HS) * iz + hz;
         const int ti = (int)top;
         if (ti >= ybuf[i] || ybuf[i] == 0) continue;
